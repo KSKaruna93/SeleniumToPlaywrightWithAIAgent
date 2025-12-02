@@ -1,0 +1,19 @@
+{
+    "name": "@agentic-marketplace/sdk",
+    "version": "1.0.0",
+    "type": "module",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "scripts": {
+      "build": "tsc",
+      "dev": "tsc --watch"
+    },
+    "dependencies": {
+      "@agentic-marketplace/message-bus": "workspace:*",
+      "@modelcontextprotocol/sdk": "^1.0.4"
+    },
+    "devDependencies": {
+      "@types/node": "^20.0.0",
+      "typescript": "^5.3.0"
+    }
+  }
