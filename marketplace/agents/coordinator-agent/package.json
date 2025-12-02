@@ -1,0 +1,18 @@
+{
+    "name": "@agentic-marketplace/coordinator-agent",
+    "version": "1.0.0",
+    "type": "module",
+    "main": "./dist/index.js",
+    "scripts": {
+      "build": "tsc",
+      "dev": "tsc --watch"
+    },
+    "dependencies": {
+      "@agentic-marketplace/sdk": "workspace:*",
+      "@agentic-marketplace/message-bus": "workspace:*"
+    },
+    "devDependencies": {
+      "@types/node": "^20.0.0",
+      "typescript": "^5.3.0"
+    }
+  }

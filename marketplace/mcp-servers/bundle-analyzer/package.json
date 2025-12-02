@@ -1,0 +1,21 @@
+{
+    "name": "@agentic-marketplace/bundle-analyzer",
+    "version": "1.0.0",
+    "type": "module",
+    "main": "./dist/index.js",
+    "bin": {
+      "bundle-analyzer": "./dist/index.js"
+    },
+    "scripts": {
+      "build": "tsc",
+      "dev": "tsc --watch",
+      "start": "node dist/index.js"
+    },
+    "dependencies": {
+      "@agentic-marketplace/sdk": "workspace:*"
+    },
+    "devDependencies": {
+      "@types/node": "^20.0.0",
+      "typescript": "^5.3.0"
+    }
+  }

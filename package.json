@@ -1,0 +1,22 @@
+{
+  "name": "agentic-marketplace-poc",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "start:nats": "nats-server",
+    "start:app": "pnpm --filter @agentic-marketplace/perf-optimizer start",
+    "demo": "pnpm build && concurrently \"pnpm start:nats\" \"sleep 2 && pnpm start:app\""
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "typescript": "^5.3.0",
+    "concurrently": "^8.2.0"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.24.0"
+}
