@@ -29,6 +29,9 @@ importers:
       '@agentic-marketplace/message-bus':
         specifier: workspace:*
         version: link:../../platform/message-bus
+      '@agentic-marketplace/registry':
+        specifier: workspace:*
+        version: link:../../platform/registry
       '@agentic-marketplace/sdk':
         specifier: workspace:*
         version: link:../../platform/sdk
@@ -45,6 +48,9 @@ importers:
       '@agentic-marketplace/message-bus':
         specifier: workspace:*
         version: link:../../../platform/message-bus
+      '@agentic-marketplace/registry':
+        specifier: workspace:*
+        version: link:../../../platform/registry
       '@agentic-marketplace/sdk':
         specifier: workspace:*
         version: link:../../../platform/sdk
@@ -64,6 +70,9 @@ importers:
       '@agentic-marketplace/message-bus':
         specifier: workspace:*
         version: link:../../../platform/message-bus
+      '@agentic-marketplace/registry':
+        specifier: workspace:*
+        version: link:../../../platform/registry
       '@agentic-marketplace/sdk':
         specifier: workspace:*
         version: link:../../../platform/sdk
@@ -101,11 +110,27 @@ importers:
         specifier: ^5.3.0
         version: 5.9.3
 
+  platform/registry:
+    dependencies:
+      '@agentic-marketplace/message-bus':
+        specifier: workspace:*
+        version: link:../message-bus
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.25
+      typescript:
+        specifier: ^5.3.0
+        version: 5.9.3
+
   platform/sdk:
     dependencies:
       '@agentic-marketplace/message-bus':
         specifier: workspace:*
         version: link:../message-bus
+      '@agentic-marketplace/registry':
+        specifier: workspace:*
+        version: link:../registry
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.4
         version: 1.23.0(zod@4.1.13)

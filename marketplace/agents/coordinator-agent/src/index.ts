@@ -1,7 +1,36 @@
-import { Agent } from '@agentic-marketplace/sdk';
-import type { AgentMessage } from '@agentic-marketplace/sdk';
+import { Agent, AgentMessage } from '@agentic-marketplace/sdk';
+import type { AgentCapability } from '@agentic-marketplace/registry';
 
 export class CoordinatorAgent extends Agent {
+  getCapabilities(): AgentCapability[] {
+    return [
+      {
+        name: 'bundle-optimization',
+        description: 'Coordinate bundle optimization workflows across multiple specialized agents',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: { type: 'string', description: 'Path to the bundle file' },
+            optimizationLevel: { type: 'string', enum: ['basic', 'aggressive'], default: 'basic' }
+          },
+          required: ['path']
+        }
+      },
+      {
+        name: 'workflow-orchestration',
+        description: 'Orchestrate complex multi-agent workflows'
+      }
+    ];
+  }
+
+  getMCPServers(): string[] {
+    return []; // Coordinator doesn't use MCP directly
+  }
+
+  getDescription(): string {
+    return 'Orchestrator agent that coordinates complex workflows across specialized agents';
+  }
+
   async handle(message: AgentMessage): Promise<any> {
     console.log(`[coordinator-agent] Received task: ${message.task}`);
 
@@ -15,7 +44,6 @@ export class CoordinatorAgent extends Agent {
   private async optimizeBundle(path: string): Promise<any> {
     console.log(`[coordinator → bundle-agent] Delegating analysis...`);
 
-    // A2A communication: Talk to bundle-agent via NATS
     const analysis = await this.sendMessage('bundle-agent', {
       task: 'analyze',
       path,

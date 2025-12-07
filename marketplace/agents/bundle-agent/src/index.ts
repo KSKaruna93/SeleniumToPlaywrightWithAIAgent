@@ -1,8 +1,7 @@
-import { Agent } from '@agentic-marketplace/sdk';
-import type { AgentMessage } from '@agentic-marketplace/sdk';
+import { Agent, AgentMessage } from '@agentic-marketplace/sdk';
+import type { AgentCapability } from '@agentic-marketplace/registry';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -12,14 +11,36 @@ const __dirname = dirname(__filename);
 export class BundleAgent extends Agent {
   private mcpClient: Client | null = null;
 
+  getCapabilities(): AgentCapability[] {
+    return [
+      {
+        name: 'bundle-analysis',
+        description: 'Analyze JavaScript bundles for size, performance, and optimization opportunities',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: { type: 'string', description: 'Path to the bundle file' }
+          },
+          required: ['path']
+        }
+      }
+    ];
+  }
+
+  getMCPServers(): string[] {
+    return ['bundle-analyzer'];
+  }
+
+  getDescription(): string {
+    return 'Specialized agent for JavaScript bundle analysis and optimization';
+  }
+
   async start(): Promise<void> {
-    // Connect to MCP server
     await this.connectMCP();
     await super.start();
   }
 
   private async connectMCP(): Promise<void> {
-    // Path to the bundle-analyzer MCP server
     const mcpServerPath = join(__dirname, '../../../mcp-servers/bundle-analyzer/dist/index.js');
     
     const transport = new StdioClientTransport({

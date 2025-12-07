@@ -11,7 +11,8 @@
       "@agentic-marketplace/message-bus": "workspace:*",
       "@agentic-marketplace/sdk": "workspace:*",
       "@agentic-marketplace/bundle-agent": "workspace:*",
-      "@agentic-marketplace/coordinator-agent": "workspace:*"
+      "@agentic-marketplace/coordinator-agent": "workspace:*",
+      "@agentic-marketplace/registry": "workspace:*"
     },
     "devDependencies": {
       "@types/node": "^20.0.0",
