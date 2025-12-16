@@ -1,745 +1,504 @@
-# ai-marketplace
+# Agentic Marketplace PoC
 
-# Performance Agent PoC - Architecture Documentation
+A modular, extensible platform for building AI-powered applications using agents and MCP (Model Context Protocol) servers. This platform enables developers to create intelligent, multi-agent systems with plug-and-play components.
 
-## Executive Summary
+## 🏗️ Architecture Overview
 
-This document outlines the architecture of a proof-of-concept (PoC) multi-agent system designed to demonstrate:
-1. **Agent-to-Agent (A2A) Communication** - Intelligent agents coordinating via message bus
-2. **Model Context Protocol (MCP) Integration** - Agents using deterministic tools
-3. **Agent Registry & Discovery** - Plug-and-play agent ecosystem
-4. **Decoupled Architecture** - Message-based communication for scalability
+The platform consists of three main building blocks:
 
----
+1. **Agents** - Intelligent, stateful components that can reason, plan, and coordinate workflows
+2. **MCP Servers** - Stateless, deterministic tools that provide specific capabilities (file analysis, LLM access, etc.)
+3. **Message Bus** - NATS-based communication layer enabling agents and applications to communicate asynchronously
 
-## Table of Contents
+### Key Concepts
 
-1. [Core Concepts](#core-concepts)
-2. [Architecture Overview](#architecture-overview)
-3. [Component Details](#component-details)
-4. [Design Decisions](#design-decisions)
-5. [Message Flow Examples](#message-flow-examples)
-6. [Future Roadmap](#future-roadmap)
+- **Agent-to-Agent (A2A) Communication**: Agents communicate via the message bus, enabling complex workflows and delegation
+- **MCP Integration**: Agents use MCP servers as tools for deterministic operations (file I/O, API calls, LLM requests)
+- **Agent Registry**: Automatic discovery and registration of agents with their capabilities
+- **Decoupled Architecture**: Message-based communication allows for scalable, distributed systems
 
----
+## 🚀 Quick Start
 
-## Core Concepts
+### Prerequisites
 
-### 1. Agent-to-Agent (A2A) Communication
+- Node.js 20+ 
+- pnpm 10.24.0+
+- NATS server (for message bus)
 
-**Definition**: Asynchronous, message-based communication between intelligent agents that can reason, plan, and make decisions.
+#### Installing pnpm
 
-**Characteristics**:
-- **Non-deterministic**: Agents use LLMs to reason about tasks
-- **Stateful**: Agents maintain context and memory
-- **Multi-step**: Can orchestrate complex workflows
-- **Intelligent**: Can decide which tools to use and how to interpret results
+If pnpm is not installed, install it globally:
 
-**When to Use A2A**:
-- Complex workflows requiring reasoning
-- Tasks that need multiple steps or tool calls
-- Delegation to specialized agents
-- Scenarios requiring decision-making
+```bash
+# Using npm
+npm install -g pnpm@10.24.0
 
-**Example**:
+# Using Homebrew (macOS)
+brew install pnpm
+
+# Using curl (Unix/Linux/macOS)
+curl -fsSL https://get.pnpm.io/install.sh | sh -
+
+# Verify installation
+pnpm --version
+```
+
+### Installation
+
+```bash
+# Install dependencies
+pnpm install
+
+# Build all packages
+pnpm build
+```
+
+### Environment Setup
+
+1. Copy the example environment file:
+```bash
+cp .env-example .env
+```
+
+2. Edit `.env` and add your configuration:
+```env
+# LLM Gateway Configuration (for Ollama or OpenAI-compatible APIs)
+API_KEY=your-api-key-here
+BASE_URL=https://adesso-ai-hub.3asabc.de/v1
+
+# Alternative: Use OPENAI_API_KEY if your provider expects that
+OPENAI_API_KEY=your-api-key-here
+
+# Optional: Specify which LLM provider to use
+LLM_PROVIDER=ollama
+```
+
+**Note**: For local Ollama instances, you can use `API_KEY=ollama` and `BASE_URL=https://adesso-ai-hub.3asabc.de/v1` (defaults).
+
+### Running the Performance Optimizer App
+
+The Performance Optimizer is a demo application that showcases the platform capabilities:
+
+```bash
+# Terminal 1: Start NATS server
+pnpm start:nats
+
+# Terminal 2: Run the app
+pnpm start:app [path/to/bundle.js]
+
+# Or use the demo script (starts both)
+pnpm demo
+```
+
+The app will:
+1. Start the message bus and agent registry
+2. Launch bundle-agent and coordinator-agent
+3. Discover available agents
+4. Analyze the specified bundle file
+5. Use LLM to provide optimization recommendations
+
+## 📦 Building Blocks
+
+### Message Bus
+
+The **Message Bus** (`@agentic-marketplace/message-bus`) is the communication backbone of the platform. It uses NATS to enable:
+
+- **Pub/Sub messaging**: Agents publish and subscribe to topics
+- **Request/Response patterns**: Synchronous communication with timeouts
+- **Topic-based routing**: Messages routed by agent name (e.g., `agent.bundle-agent`)
+
+**Usage in Applications**:
 ```typescript
-// Coordinator delegates to Bundle Agent
-await sendMessage('bundle-agent', {
-  task: 'optimize',
-  path: './bundle.js'
+import { MessageBus } from '@agentic-marketplace/message-bus';
+
+const bus = new MessageBus();
+await bus.connect();
+
+// Publish a message
+await bus.publish('agent.bundle-agent', {
+  from: 'my-app',
+  task: 'analyze',
+  payload: { path: './bundle.js' }
 });
-// Bundle Agent decides: Should I analyze? What level of detail?
-// Uses LLM to reason, then calls appropriate MCPs
-```
 
-### 2. Model Context Protocol (MCP)
-
-**Definition**: Standardized protocol (by Anthropic) for exposing deterministic tools/functions that agents can call.
-
-**Characteristics**:
-- **Deterministic**: Same input → same output
-- **Stateless**: No memory between calls
-- **Synchronous**: Request → Response pattern
-- **Function-like**: Pure operations (read file, query DB, call API)
-
-**When to Use MCP**:
-- Deterministic operations (file analysis, API calls, database queries)
-- When you need a "tool" not an "agent"
-- Stateless, repeatable operations
-- When behavior doesn't require reasoning
-
-**Example**:
-```typescript
-// Agent calls MCP tool
-const result = await mcpClient.callTool({
-  name: 'analyze_bundle',
-  arguments: { path: './bundle.js' }
+// Subscribe to responses
+bus.subscribe('response.my-request-id', (response) => {
+  console.log('Received:', response);
 });
-// Always returns structured analysis data
 ```
 
-### 3. Key Distinction: MCP vs A2A
+### Agents
 
-| Aspect | MCP (Tools) | A2A (Agents) |
-|--------|-------------|--------------|
-| **Intelligence** | None (pure function) | High (LLM-powered reasoning) |
-| **State** | Stateless | Stateful (memory, context) |
-| **Determinism** | Deterministic | Non-deterministic |
-| **Complexity** | Simple operations | Complex workflows |
-| **Protocol** | stdio (JSON-RPC) | Message bus (NATS) |
-| **Example** | File analyzer, API client | Workflow coordinator, specialist agent |
+**Agents** are intelligent, stateful components that:
+- Handle complex tasks requiring reasoning
+- Maintain context and memory
+- Coordinate workflows across multiple steps
+- Use MCP servers as tools
 
-**Mental Model**:
-- **MCP** = Your programming language's standard library functions
-- **A2A** = Your microservices talking to each other
+**Existing Agents**:
+- `bundle-agent`: Specialized in JavaScript bundle analysis
+- `coordinator-agent`: Orchestrates multi-agent workflows
 
----
+### MCP Servers
 
-## Architecture Overview
+**MCP Servers** provide deterministic, stateless tools:
+- Pure functions (same input → same output)
+- No reasoning or state management
+- Exposed via stdio using Model Context Protocol
 
-### High-Level Structure
+**Existing MCP Servers**:
+- `bundle-analyzer`: Analyzes JavaScript bundles for size and optimization opportunities
+- `llm-gateway`: Provides LLM access (chat, reasoning) with multiple provider support
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                        Application Layer                     │
-│                     (perf-optimizer app)                     │
-└────────────────┬────────────────────────────────────────────┘
-                 │
-                 ↓
-┌─────────────────────────────────────────────────────────────┐
-│                      Agent Registry                          │
-│              (Discovery & Capability Management)             │
-└────────────────┬────────────────────────────────────────────┘
-                 │
-                 ↓
-┌─────────────────────────────────────────────────────────────┐
-│                       Message Bus (NATS)                     │
-│                   (A2A Communication Layer)                  │
-└───┬──────────────────────────────────────────────────────┬──┘
-    │                                                        │
-    ↓                                                        ↓
-┌──────────────────────┐                        ┌──────────────────────┐
-│  Coordinator Agent   │←──────────────────────→│    Bundle Agent      │
-│  (Orchestrator)      │         A2A            │   (Specialist)       │
-└──────────────────────┘                        └──────────┬───────────┘
-                                                            │
-                                                            │ MCP
-                                                            ↓
-                                                ┌──────────────────────┐
-                                                │  Bundle Analyzer     │
-                                                │   (MCP Server)       │
-                                                └──────────────────────┘
-```
+## 🔧 Using LLM Gateway
 
-### Directory Structure
+The `llm-gateway` MCP server provides LLM capabilities to agents and applications.
 
-```
-perf-agent-poc/
-│
-├── platform/                    # Core infrastructure
-│   ├── sdk/                    # Base classes for agents & MCP servers
-│   ├── message-bus/            # NATS wrapper for A2A communication
-│   └── registry/               # Agent discovery & capability management
-│
-├── marketplace/                # Ecosystem of agents & tools
-│   ├── mcp-servers/           # MCP tools (deterministic)
-│   │   └── bundle-analyzer/   # Example: Bundle analysis tool
-│   └── agents/                # Intelligent agents (A2A)
-│       ├── bundle-agent/      # Specialist: Bundle optimization
-│       └── coordinator-agent/ # Orchestrator: Workflow management
-│
-├── app/                       # Applications composing agents
-│   └── perf-optimizer/       # Demo app: Bundle optimization
-│
-└── examples/                  # Test data
-    └── test-bundle.js
-```
+### Available Tools
 
----
-
-## Component Details
-
-### 1. Platform Layer
-
-#### 1.1 SDK (`platform/sdk`)
-
-**Purpose**: Provides base classes and interfaces for building agents and MCP servers.
-
-**Key Components**:
-
-**`Agent` Base Class**:
-```typescript
-abstract class Agent {
-  // Agent metadata
-  protected name: string;
-  protected version: string;
-  
-  // Lifecycle
-  async start(): Promise<void>;
-  async stop(): Promise<void>;
-  
-  // A2A Communication
-  protected async sendMessage(to: string, payload: any): Promise<any>;
-  
-  // Registry Integration
-  abstract getCapabilities(): AgentCapability[];
-  abstract getMCPServers(): string[];
-  abstract getDescription(): string;
-  
-  // Task Handling
-  abstract handle(message: AgentMessage): Promise<any>;
-}
-```
-
-**Responsibilities**:
-- Register with Agent Registry on startup
-- Send heartbeats to maintain "online" status
-- Handle incoming A2A messages
-- Provide standard interface for all agents
-
-**`MCPServer` Base Class**:
-```typescript
-class MCPServer {
-  constructor(name: string);
-  
-  // Register tools
-  tool(name: string, handler: ToolHandler): void;
-  
-  // Start server (stdio transport)
-  async start(): Promise<void>;
-}
-```
-
-**Responsibilities**:
-- Implement MCP protocol (JSON-RPC over stdio)
-- Register tools agents can call
-- Handle tool invocations
-
-#### 1.2 Message Bus (`platform/message-bus`)
-
-**Purpose**: Abstraction over NATS for pub/sub and request/response patterns.
-
-**Key Methods**:
-```typescript
-class MessageBus {
-  async connect(url?: string): Promise<void>;
-  async publish(subject: string, data: any): Promise<void>;
-  subscribe(subject: string, handler: Function): Subscription;
-  async request(subject: string, data: any): Promise<any>;
-  async close(): Promise<void>;
-}
-```
-
-**Communication Patterns**:
-
-1. **Pub/Sub** (Fire and forget):
+1. **`chat`** - Standard chat completion
    ```typescript
-   await bus.publish('events.agent-started', { name: 'bundle-agent' });
-   ```
-
-2. **Request/Response** (Wait for reply):
-   ```typescript
-   const result = await bus.request('agent.bundle-agent', { task: 'analyze' });
-   ```
-
-3. **Subscribe** (Listen for messages):
-   ```typescript
-   bus.subscribe('agent.coordinator', async (msg) => {
-     // Handle message
+   await mcpClient.callTool({
+     name: 'chat',
+     arguments: {
+       messages: JSON.stringify([
+         { role: 'system', content: 'You are a helpful assistant.' },
+         { role: 'user', content: 'Hello!' }
+       ])
+     }
    });
    ```
 
-**Why NATS?**
-- **Fast**: In-memory message routing
-- **Scalable**: Supports clustering
-- **Simple**: Easy pub/sub + request/response
-- **Decoupled**: Agents don't need to know about each other's locations
-
-#### 1.3 Agent Registry (`platform/registry`)
-
-**Purpose**: Central service for agent discovery, capability management, and health monitoring.
-
-**Key Features**:
-
-1. **Agent Registration**:
+2. **`reason`** - Step-by-step reasoning
    ```typescript
-   // Agents auto-register on startup
-   await bus.publish('registry.register', {
-     name: 'bundle-agent',
-     version: '1.0.0',
-     capabilities: [
-       { name: 'bundle-analysis', description: '...' }
-     ],
-     mcpServers: ['bundle-analyzer']
+   await mcpClient.callTool({
+     name: 'reason',
+     arguments: {
+       prompt: 'What are the top 3 optimization opportunities?'
+     }
    });
    ```
 
-2. **Discovery by Capability**:
-   ```typescript
-   // Find agents that can do bundle analysis
-   const agents = registry.discover({ capability: 'bundle-analysis' });
-   ```
+3. **`list_providers`** - List available LLM providers
+4. **`set_provider`** - Switch active provider
 
-3. **Health Monitoring**:
-   - Agents send heartbeats every 3 seconds
-   - Registry marks agents offline after 10 seconds of no heartbeat
-   - Enables fault tolerance and load balancing
+### Configuration
 
-4. **Metadata Storage**:
-   ```typescript
-   interface AgentMetadata {
-     name: string;
-     version: string;
-     capabilities: AgentCapability[];
-     mcpServers: string[];
-     status: 'online' | 'offline' | 'error';
-     lastHeartbeat: Date;
-   }
-   ```
+Set environment variables in `.env`:
+- `API_KEY` or Your LLM API key (adesso AI Hub)
+- `BASE_URL` or LLM endpoint URL
 
-**Why Registry?**
-- **Discoverability**: Clients don't hardcode agent names
-- **Plug-and-play**: Drop new agents into ecosystem
-- **Health monitoring**: Know which agents are available
-- **Capability-based routing**: Find the right agent for the job
 
----
+## 🛠️ Creating Custom Agents
 
-### 2. Marketplace Layer
+### Step 1: Create Agent Package
 
-#### 2.1 MCP Servers (`marketplace/mcp-servers`)
+```bash
+mkdir -p marketplace/agents/my-agent/src
+cd marketplace/agents/my-agent
+```
 
-**Bundle Analyzer** (`bundle-analyzer`):
+### Step 2: Setup Package
 
-**Type**: MCP Server (Tool)
-
-**Capabilities**:
-- Analyzes JavaScript bundle files
-- Returns structured data (size, lines, recommendations)
-
-**Tools Exposed**:
-```typescript
+Create `package.json`:
+```json
 {
-  name: 'analyze_bundle',
-  inputSchema: {
-    path: string  // File path to analyze
+  "name": "@agentic-marketplace/my-agent",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
   },
-  output: {
-    success: boolean,
-    size: string,
-    lines: number,
-    recommendations: string[],
-    metrics: object
+  "dependencies": {
+    "@agentic-marketplace/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
   }
 }
 ```
 
-**Why MCP?**
-- Pure function: same input → same output
-- No reasoning required
-- Stateless operation
-- Can be used by any agent
+### Step 3: Implement Agent
 
-**Example Usage**:
+Create `src/index.ts`:
 ```typescript
-const result = await mcpClient.callTool({
-  name: 'analyze_bundle',
-  arguments: { path: './bundle.js' }
+import { Agent, AgentMessage } from '@agentic-marketplace/sdk';
+import type { AgentCapability } from '@agentic-marketplace/registry';
+
+export class MyAgent extends Agent {
+  getCapabilities(): AgentCapability[] {
+    return [
+      {
+        name: 'my-capability',
+        description: 'What my agent can do',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            input: { type: 'string' }
+          },
+          required: ['input']
+        }
+      }
+    ];
+  }
+
+  getMCPServers(): string[] {
+    return ['my-mcp-server']; // List MCP servers this agent uses
+  }
+
+  getDescription(): string {
+    return 'Description of what this agent does';
+  }
+
+  async handle(message: AgentMessage): Promise<any> {
+    if (message.task === 'my-task') {
+      // Handle the task
+      return { result: 'success' };
+    }
+    throw new Error(`Unknown task: ${message.task}`);
+  }
+}
+```
+
+### Step 4: Register in Workspace
+
+Add to root `pnpm-workspace.yaml` if not already included:
+```yaml
+packages:
+  - 'marketplace/agents/*'
+```
+
+### Step 5: Use in Application
+
+```typescript
+import { MyAgent } from '@agentic-marketplace/my-agent';
+
+const myAgent = new MyAgent('my-agent', bus);
+await myAgent.start();
+```
+
+## 🔌 Creating Custom MCP Servers
+
+### Step 1: Create MCP Server Package
+
+```bash
+mkdir -p marketplace/mcp-servers/my-mcp-server/src
+cd marketplace/mcp-servers/my-mcp-server
+```
+
+### Step 2: Setup Package
+
+Create `package.json`:
+```json
+{
+  "name": "@agentic-marketplace/my-mcp-server",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "dependencies": {
+    "@agentic-marketplace/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
+  }
+}
+```
+
+### Step 3: Implement MCP Server
+
+Create `src/index.ts`:
+```typescript
+import { MCPServer } from '@agentic-marketplace/sdk';
+
+const server = new MCPServer('my-mcp-server');
+
+// Define tools
+server.tool('my_tool', async ({ input }: { input: string }) => {
+  // Your tool logic here
+  return {
+    result: `Processed: ${input}`
+  };
+});
+
+server.start();
+```
+
+### Step 4: Use in Agent
+
+```typescript
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+// In your agent's connectMCP method
+const mcpPath = join(__dirname, '../../../mcp-servers/my-mcp-server/dist/index.js');
+const transport = new StdioClientTransport({
+  command: 'node',
+  args: [mcpPath],
+});
+
+const client = new Client({ name: 'my-agent-client', version: '1.0.0' }, {});
+await client.connect(transport);
+
+// Call tool
+const result = await client.callTool({
+  name: 'my_tool',
+  arguments: { input: 'test' }
 });
 ```
 
-#### 2.2 Agents (`marketplace/agents`)
+## 🎯 Building Applications
 
-**Bundle Agent** (`bundle-agent`):
+### Example: Creating a New App
 
-**Type**: Specialist Agent (A2A)
+1. **Create app directory**:
+```bash
+mkdir -p app/my-app/src
+```
 
-**Role**: Domain expert in bundle optimization
-
-**Capabilities**:
-```typescript
+2. **Setup package.json**:
+```json
 {
-  name: 'bundle-analysis',
-  description: 'Analyze JavaScript bundles for optimization opportunities'
+  "name": "@agentic-marketplace/my-app",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@agentic-marketplace/message-bus": "workspace:*",
+    "@agentic-marketplace/registry": "workspace:*",
+    "@agentic-marketplace/bundle-agent": "workspace:*"
+  }
 }
 ```
 
-**MCP Dependencies**: `['bundle-analyzer']`
-
-**Responsibilities**:
-- Connect to bundle-analyzer MCP on startup
-- Handle `analyze` tasks
-- Call MCP tools to gather data
-- *Future*: Use LLM to interpret results and generate recommendations
-
-**Task Flow**:
-```
-1. Receive A2A message: { task: 'analyze', path: '...' }
-2. Call bundle-analyzer MCP: analyze_bundle(path)
-3. Get raw analysis data
-4. [Future] Call LLM: "interpret this data and suggest optimizations"
-5. Return intelligent summary
-```
-
-**Coordinator Agent** (`coordinator-agent`):
-
-**Type**: Orchestrator Agent (A2A)
-
-**Role**: Workflow management and multi-agent coordination
-
-**Capabilities**:
+3. **Create application**:
 ```typescript
-{
-  name: 'bundle-optimization',
-  description: 'Coordinate bundle optimization workflows'
-},
-{
-  name: 'workflow-orchestration',
-  description: 'Orchestrate complex multi-agent workflows'
+import { MessageBus } from '@agentic-marketplace/message-bus';
+import { AgentRegistry } from '@agentic-marketplace/registry';
+import { BundleAgent } from '@agentic-marketplace/bundle-agent';
+
+async function main() {
+  const bus = new MessageBus();
+  const registry = new AgentRegistry(bus);
+  
+  await bus.connect();
+  await registry.start();
+  
+  // Start agents
+  const bundleAgent = new BundleAgent('bundle-agent', bus);
+  await bundleAgent.start();
+  
+  // Discover agents
+  const agents = registry.discover({ capability: 'bundle-analysis' });
+  
+  // Use agents via message bus
+  const requestId = `app-${Date.now()}`;
+  bus.subscribe(`response.${requestId}`, (response) => {
+    console.log('Result:', response);
+  });
+  
+  bus.publish('agent.bundle-agent', {
+    from: 'my-app',
+    task: 'analyze',
+    payload: { path: './bundle.js' },
+    requestId
+  });
 }
+
+main();
 ```
 
-**Responsibilities**:
-- Receive high-level tasks (e.g., "optimize this bundle")
-- Decide which agents to involve
-- Coordinate multi-step workflows
-- Aggregate results from multiple agents
-- *Future*: Use LLM to plan optimal workflow
+### Using Existing Components
 
-**Task Flow**:
-```
-1. Receive A2A message: { task: 'optimize', path: '...' }
-2. [Future] Call LLM: "what steps are needed to optimize?"
-3. LLM responds: ["analyze bundle", "check dependencies", "suggest minification"]
-4. Delegate to bundle-agent via A2A: { task: 'analyze' }
-5. [Future] Delegate to dependency-agent: { task: 'audit' }
-6. Aggregate results
-7. [Future] Call LLM: "summarize findings"
-8. Return comprehensive report
-```
-
----
-
-### 3. Application Layer
-
-**Performance Optimizer** (`app/perf-optimizer`):
-
-**Purpose**: Demonstrates the agent ecosystem in action.
-
-**Flow**:
-```typescript
-1. Start NATS message bus
-2. Start Agent Registry
-3. Start agents (they auto-register)
-4. Discover agents by capability: 'bundle-optimization'
-5. Send task to discovered agent
-6. Display results
-```
-
-**Key Feature**: The app **doesn't know** specific agent names. It discovers agents dynamically:
+You can mix and match existing agents and MCP servers:
 
 ```typescript
-// ❌ Old way (hardcoded):
-const result = await bus.request('agent.coordinator-agent', {...});
+// Use multiple agents
+const bundleAgent = new BundleAgent('bundle-agent', bus);
+const coordinatorAgent = new CoordinatorAgent('coordinator-agent', bus);
 
-// ✅ New way (discovery):
-const agents = registry.discover({ capability: 'bundle-optimization' });
-const result = await bus.request(`agent.${agents[0].name}`, {...});
+// Agents automatically discover and use their MCP servers
+// bundle-agent uses: bundle-analyzer, llm-gateway
+// You can create agents that use any combination
 ```
 
----
-
-## Design Decisions
-
-### 1. Why Separate MCP and A2A?
-
-**Decision**: Use MCP for tools, A2A for agents.
-
-**Rationale**:
-- **Clear separation of concerns**: Tools do, agents think
-- **Reusability**: MCP tools can be used by any agent
-- **Standardization**: MCP is an industry standard (Anthropic)
-- **Scalability**: Can distribute MCP servers separately from agents
-- **LLM integration**: Agents have context to call LLMs, MCP servers don't
-
-**Alternative Considered**: Make everything an agent.
-- **Rejected**: Too much overhead for simple operations
-- **Rejected**: Harder to share tools across agents
-
-### 2. Why NATS for Message Bus?
-
-**Decision**: Use NATS for A2A communication.
-
-**Rationale**:
-- **Performance**: In-memory routing, microsecond latency
-- **Simplicity**: Easy pub/sub + request/response patterns
-- **Decoupling**: Agents don't need direct references to each other
-- **Scalability**: Built-in clustering and distribution
-- **Maturity**: Battle-tested in production systems
-
-**Alternatives Considered**:
-- **RabbitMQ**: More features, but heavier and more complex
-- **Kafka**: Better for event streams, overkill for A2A
-- **Direct HTTP**: Tight coupling, harder to scale
-
-### 3. Why Agent Registry?
-
-**Decision**: Central registry for discovery and health monitoring.
-
-**Rationale**:
-- **Discoverability**: Enable plug-and-play agents
-- **Capability-based routing**: Find agents by what they can do
-- **Health monitoring**: Know which agents are available
-- **Versioning**: Support multiple versions of same agent
-- **Marketplace vision**: Foundation for agent marketplace
-
-**Alternative Considered**: Hardcode agent names.
-- **Rejected**: Not scalable, not plug-and-play
-
-### 4. Why Workspace Monorepo (pnpm + Turbo)?
-
-**Decision**: Use pnpm workspace with Turborepo.
-
-**Rationale**:
-- **Shared dependencies**: Platform packages used by multiple agents
-- **Atomic builds**: Change SDK → rebuild all dependent agents
-- **Fast builds**: Turbo caching speeds up development
-- **Type safety**: TypeScript references across packages
-- **Clear boundaries**: Each package has clear responsibilities
-
-**Alternative Considered**: Separate repositories.
-- **Rejected**: Hard to coordinate changes across repos in PoC phase
-
-### 5. Message Flow Design
-
-**Decision**: Request/Response with unique IDs for A2A.
-
-**Pattern**:
-```typescript
-1. Agent A creates requestId: 'agent-a-123456'
-2. Agent A subscribes to: 'response.agent-a-123456'
-3. Agent A publishes to: 'agent.agent-b' with { requestId: 'agent-a-123456' }
-4. Agent B processes message
-5. Agent B publishes to: 'response.agent-a-123456' with result
-6. Agent A receives response and resolves promise
-```
-
-**Rationale**:
-- **Async/await friendly**: Can use promises in TypeScript
-- **No blocking**: Non-blocking message handling
-- **Timeout support**: Can reject after timeout
-- **Correlation**: requestId links request to response
-
-**Alternative Considered**: Direct NATS request/response.
-- **Issue**: Less control over timeouts and error handling
-
----
-
-## Message Flow Examples
-
-### Example 1: Simple Bundle Analysis
-
-**Scenario**: Client wants to analyze a bundle.
+## 📁 Project Structure
 
 ```
-┌─────────┐
-│ Client  │
-└────┬────┘
-     │ 1. Discover agents: capability='bundle-analysis'
-     ↓
-┌──────────────┐
-│   Registry   │ → Returns: [bundle-agent]
-└──────────────┘
-     │
-     │ 2. Send message: agent.bundle-agent
-     ↓                  { task: 'analyze', path: '...' }
-┌──────────────┐
-│ Bundle Agent │
-└──────┬───────┘
-       │ 3. Call MCP: analyze_bundle(path)
-       ↓
-┌──────────────────┐
-│ Bundle Analyzer  │ → Returns: { size: '45KB', recommendations: [...] }
-│   (MCP Server)   │
-└──────────────────┘
-       │
-       │ 4. Return result
-       ↓
-┌──────────────┐
-│ Bundle Agent │ → Publishes: response.client-123 { success: true, data: {...} }
-└──────────────┘
-       │
-       ↓
-┌─────────┐
-│ Client  │ → Receives response
-└─────────┘
+agentic-marketplace-poc/
+├── platform/              # Core platform packages
+│   ├── sdk/              # Agent and MCP server base classes
+│   ├── message-bus/      # NATS-based messaging
+│   └── registry/         # Agent discovery and registration
+├── marketplace/
+│   ├── agents/           # Available agents
+│   │   ├── bundle-agent/
+│   │   └── coordinator-agent/
+│   └── mcp-servers/      # Available MCP servers
+│       ├── bundle-analyzer/
+│       └── llm-gateway/
+├── app/                  # Applications built on the platform
+│   └── perf-optimizer/   # Performance optimizer demo app
+└── examples/             # Example files and bundles
 ```
 
-**Message Sequence**:
-```
-t0: Client  → Registry: { query: { capability: 'bundle-analysis' } }
-t1: Registry → Client: [{ name: 'bundle-agent', ... }]
-t2: Client → agent.bundle-agent: { task: 'analyze', requestId: 'client-123', ... }
-t3: Bundle Agent → Bundle Analyzer MCP: analyze_bundle({ path: '...' })
-t4: Bundle Analyzer → Bundle Agent: { success: true, size: '45KB', ... }
-t5: Bundle Agent → response.client-123: { success: true, data: {...} }
-t6: Client receives response
-```
+## 🔍 Development
 
-### Example 2: Complex Workflow with Coordinator
+```bash
+# Watch mode for development
+pnpm dev
 
-**Scenario**: Client wants comprehensive bundle optimization.
+# Build specific package
+pnpm --filter @agentic-marketplace/my-package build
 
-```
-┌─────────┐
-│ Client  │
-└────┬────┘
-     │ 1. Discover: capability='bundle-optimization'
-     ↓
-┌──────────────┐
-│   Registry   │ → Returns: [coordinator-agent]
-└──────────────┘
-     │
-     │ 2. Send: agent.coordinator-agent { task: 'optimize' }
-     ↓
-┌────────────────────┐
-│ Coordinator Agent  │
-└────────┬───────────┘
-         │ 3. [Future: Call LLM: "plan optimization steps"]
-         │ 4. Delegate: agent.bundle-agent { task: 'analyze' }
-         ↓
-    ┌──────────────┐
-    │ Bundle Agent │
-    └──────┬───────┘
-           │ 5. Call MCP: analyze_bundle
-           ↓
-    ┌──────────────────┐
-    │ Bundle Analyzer  │
-    └──────────────────┘
-           │
-           │ 6. Return to Coordinator
-           ↓
-    ┌────────────────────┐
-    │ Coordinator Agent  │
-    └────────┬───────────┘
-             │ 7. [Future: Delegate to other agents]
-             │ 8. Aggregate results
-             │ 9. [Future: Call LLM: "summarize findings"]
-             │ 10. Return comprehensive report
-             ↓
-    ┌─────────┐
-    │ Client  │
-    └─────────┘
+# Run specific package
+pnpm --filter @agentic-marketplace/my-package start
 ```
 
----
+## 📝 Environment Variables
 
-## Future Roadmap
+See `.env-example` for all available environment variables. Key variables:
 
-### Phase 1: LLM Integration (Next Step)
+- `API_KEY` / `OPENAI_API_KEY`: LLM API key
+- `BASE_URL` / `OLLAMA_BASE_URL`: LLM endpoint URL
+- `LLM_PROVIDER`: Active LLM provider (default: `ollama`)
 
-**Goal**: Add intelligence to agents.
+## 🤝 Contributing
 
-**Components**:
-1. **LLM Gateway MCP Server**:
-   ```typescript
-   marketplace/mcp-servers/llm-gateway/
-   Tools:
-   - chat(messages): Standard chat completion
-   - reason(prompt): Step-by-step reasoning
-   - plan(goal): Multi-step plan generation
-   ```
+When adding new agents or MCP servers:
 
-2. **Update Agents to Use LLM**:
-   ```typescript
-   // Bundle Agent
-   async analyzeBundle(path: string) {
-     // 1. Call MCP to get raw data
-     const rawData = await this.callMCP('bundle-analyzer', 'analyze', { path });
-     
-     // 2. Call LLM to interpret
-     const interpretation = await this.callMCP('llm-gateway', 'reason', {
-       prompt: `Given this bundle analysis: ${JSON.stringify(rawData)}, 
-                what are the top 3 optimization opportunities?`
-     });
-     
-     return interpretation;
-   }
-   ```
+1. Follow the existing structure in `marketplace/`
+2. Implement required abstract methods
+3. Add proper TypeScript types
+4. Update this README with your component's capabilities
+5. Add examples of usage
 
-3. **Coordinator Uses LLM for Planning**:
-   ```typescript
-   async optimizeBundle(path: string) {
-     // 1. Call LLM to plan
-     const plan = await this.callMCP('llm-gateway', 'plan', {
-       goal: 'Optimize JavaScript bundle for production'
-     });
-     
-     // 2. Execute plan steps
-     for (const step of plan.steps) {
-       if (step.agent === 'bundle-agent') {
-         await this.sendMessage('bundle-agent', { task: step.task });
-       }
-     }
-   }
-   ```
+## 📚 Additional Resources
 
-### Phase 2: Enhanced Registry
+- See `ARCHITECTURE_OVERVIEW.md` for detailed architecture documentation
+- Check existing agents and MCP servers for implementation examples
 
-**Goal**: More sophisticated discovery and versioning.
+## 🐛 Troubleshooting
 
-**Features**:
-1. **Semantic Versioning**: Support multiple versions of same agent
-2. **Load Balancing**: Distribute work across multiple instances
-3. **Circuit Breaker**: Stop sending to unhealthy agents
-4. **A/B Testing**: Route % of traffic to new agent versions
+**Issue**: "Tool not found: chat"
+- **Solution**: Ensure `llm-gateway` is listed in your agent's `getMCPServers()` method
 
-### Phase 3: Observability
+**Issue**: "OPENAI_API_KEY environment variable is missing"
+- **Solution**: Create `.env` file with `API_KEY` or `OPENAI_API_KEY` set
 
-**Goal**: Monitor and debug agent interactions.
+**Issue**: "Connection closed" errors
+- **Solution**: Ensure NATS server is running (`pnpm start:nats`)
 
-**Components**:
-1. **Tracing**: Distributed tracing for message flows
-2. **Metrics**: Request rates, latencies, error rates per agent
-3. **Logging**: Structured logs with correlation IDs
-4. **Dashboard**: Visual representation of agent ecosystem
-
-### Phase 4: Security
-
-**Goal**: Secure agent communication and tool access.
-
-**Features**:
-1. **Authentication**: Agents verify identity
-2. **Authorization**: Role-based access to MCPs
-3. **Encryption**: TLS for message bus
-4. **Audit Logging**: Track all agent actions
-
-### Phase 5: Marketplace
-
-**Goal**: Public marketplace for agents and MCP servers.
-
-**Features**:
-1. **Discovery UI**: Browse available agents/MCPs
-2. **Rating System**: Community ratings and reviews
-3. **Dependency Management**: Auto-install required MCPs
-4. **Sandboxing**: Isolate untrusted agents
-
----
-
-## Conclusion
-
-This architecture demonstrates:
-
-1. **Clear Separation**: MCP (tools) vs A2A (agents)
-2. **Decoupling**: Message bus enables independent scaling
-3. **Discoverability**: Registry enables plug-and-play agents
-4. **Extensibility**: Easy to add new agents and MCPs
-5. **Foundation**: Ready for LLM integration and marketplace
-
-**Next Steps**:
-1. Add LLM Gateway MCP
-2. Integrate LLM into agents for reasoning
-3. Build more specialized agents (dependency-agent, minification-agent)
-4. Add observability and monitoring
-
-The PoC proves the architecture works. Now we can build a full agent marketplace on this foundation.
+**Issue**: Agents not discovered
+- **Solution**: Wait a moment after starting agents for registration, or check agent's `getCapabilities()` implementation
