@@ -1,0 +1,54 @@
+import OpenAI from 'openai';
+import type { LLMProvider, ChatMessage, ChatResponse } from './llm-types.js';
+
+export class OllamaProvider implements LLMProvider {
+  name = 'ollama';
+  private readonly client: OpenAI;
+
+  constructor() {
+    // For Ollama, API key is optional. Use a dummy key if not provided.
+    // Ollama typically doesn't require authentication for local instances.
+    const apiKey = process.env.API_KEY || process.env.OPENAI_API_KEY || 'ollama';
+    const baseURL = process.env.BASE_URL || process.env.OLLAMA_BASE_URL || 'http://localhost:11434/v1';
+    
+    this.client = new OpenAI({
+      apiKey: apiKey,
+      baseURL: baseURL
+    });
+  }
+
+  async chat(messages: ChatMessage[]): Promise<ChatResponse> {
+    const response = await this.client.chat.completions.create({
+      model: 'llama-3-3-70b-sovereign',
+      messages: messages.map(m => ({
+        role: m.role === 'system' ? 'user' : m.role,
+        content: m.content
+      })),
+      max_tokens: 150,
+      temperature: 0.7
+    });
+
+    const choice = response.choices[0];
+    if (!choice?.message) {
+      throw new Error('No response from LLM');
+    }
+
+    return {
+      content: choice.message.content || '',
+      usage: response.usage ? {
+        promptTokens: response.usage.prompt_tokens,
+        completionTokens: response.usage.completion_tokens
+      } : undefined
+    };
+  }
+
+  async reason(prompt: string): Promise<any> {
+    return this.chat([
+      { 
+        role: 'system', 
+        content: 'You are an expert reasoning assistant. Think step by step.' 
+      },
+      { role: 'user', content: prompt }
+    ]);
+  }
+}
