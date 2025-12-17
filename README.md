@@ -43,6 +43,42 @@ curl -fsSL https://get.pnpm.io/install.sh | sh -
 pnpm --version
 ```
 
+#### Installing NATS Server
+
+The NATS server is required for the message bus. You need to install it separately using one of the following methods:
+
+**Option 1: Using npm/pnpm (Recommended)**
+```bash
+# Install globally using npm
+npm install -g nats-server
+
+# Or using pnpm
+pnpm add -g nats-server
+
+# Verify installation
+nats-server --version
+```
+
+**Option 2: Using Homebrew (macOS/Linux)**
+```bash
+brew install nats-server
+```
+
+**Option 3: Using Docker**
+```bash
+docker run -d --name nats-server -p 4222:4222 -p 8222:8222 nats:latest
+```
+
+**Option 4: Direct Download**
+- **Windows**: Download from [NATS releases](https://github.com/nats-io/nats-server/releases) and add to PATH
+- **macOS/Linux**: Download the appropriate binary from [NATS releases](https://github.com/nats-io/nats-server/releases) and place in your PATH
+
+**Verify NATS is working:**
+```bash
+# Start NATS server (should run without errors)
+nats-server
+```
+
 ### Installation
 
 ```bash
@@ -466,6 +502,95 @@ pnpm --filter @agentic-marketplace/my-package build
 pnpm --filter @agentic-marketplace/my-package start
 ```
 
+## 🔄 Resetting and Testing the Environment
+
+If you need to reset your environment to test changes or troubleshoot issues, follow these steps:
+
+### macOS / Linux
+
+```bash
+# 1. Remove node_modules and lock file
+rm -rf node_modules pnpm-lock.yaml
+
+# 2. Remove workspace node_modules (optional, for complete reset)
+find . -name "node_modules" -type d -prune -exec rm -rf {} \;
+
+# 3. Reinstall all dependencies
+pnpm install
+
+# 4. Rebuild all packages
+pnpm build
+
+# 5. Verify NATS server is installed
+nats-server --version
+
+# 6. Test the setup
+pnpm start:nats  # In one terminal
+pnpm start:app ../../examples/test-bundle.js  # In another terminal
+```
+
+### Windows (PowerShell)
+
+```powershell
+# 1. Remove node_modules and lock file
+Remove-Item -Recurse -Force node_modules, pnpm-lock.yaml -ErrorAction SilentlyContinue
+
+# 2. Remove workspace node_modules (optional, for complete reset)
+Get-ChildItem -Path . -Recurse -Directory -Filter "node_modules" | Remove-Item -Recurse -Force
+
+# 3. Reinstall all dependencies
+pnpm install
+
+# 4. Rebuild all packages
+pnpm build
+
+# 5. Verify NATS server is installed
+nats-server --version
+
+# 6. Test the setup
+# Terminal 1:
+pnpm start:nats
+
+# Terminal 2:
+pnpm start:app ..\..\examples\test-bundle.js
+```
+
+### Windows (Command Prompt / CMD)
+
+```cmd
+REM 1. Remove node_modules and lock file
+rmdir /s /q node_modules
+del pnpm-lock.yaml
+
+REM 2. Remove workspace node_modules (optional, for complete reset)
+FOR /d /r . %%d IN (node_modules) DO @IF EXIST "%%d" rmdir /s /q "%%d"
+
+REM 3. Reinstall all dependencies
+pnpm install
+
+REM 4. Rebuild all packages
+pnpm build
+
+REM 5. Verify NATS server is installed
+nats-server --version
+
+REM 6. Test the setup
+REM Terminal 1:
+pnpm start:nats
+
+REM Terminal 2:
+pnpm start:app ..\..\examples\test-bundle.js
+```
+
+### Quick Verification Steps
+
+After resetting, verify everything works:
+
+1. **Check dependencies**: `pnpm install` should complete without errors
+2. **Check build**: `pnpm build` should compile all TypeScript packages
+3. **Check NATS**: `nats-server --version` should show the installed version
+4. **Test app**: Run `pnpm demo` or start NATS and the app separately
+
 ## 📝 Environment Variables
 
 See `.env-example` for all available environment variables. Key variables:
@@ -499,6 +624,14 @@ When adding new agents or MCP servers:
 
 **Issue**: "Connection closed" errors
 - **Solution**: Ensure NATS server is running (`pnpm start:nats`)
+
+**Issue**: "'nats-server' is not recognized as an internal or external command"
+- **Solution**: NATS server is not installed. Install it using one of the methods in the [Prerequisites](#prerequisites) section:
+  - **npm/pnpm**: `npm install -g nats-server` or `pnpm add -g nats-server`
+  - **Homebrew (macOS)**: `brew install nats-server`
+  - **Docker**: `docker run -d --name nats-server -p 4222:4222 nats:latest`
+  - **Direct download**: See [NATS releases](https://github.com/nats-io/nats-server/releases) for your platform
+  - After installation, verify with `nats-server --version`
 
 **Issue**: Agents not discovered
 - **Solution**: Wait a moment after starting agents for registration, or check agent's `getCapabilities()` implementation
