@@ -1,0 +1,22 @@
+{
+  "name": "@agentic-marketplace/selenium-migration-ui",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@agentic-marketplace/message-bus": "workspace:*",
+    "@agentic-marketplace/registry": "workspace:*",
+    "@agentic-marketplace/selenium-migration-orchestrator": "workspace:*",
+    "@agentic-marketplace/selenium-repo-scanner": "workspace:*",
+    "@agentic-marketplace/selenium-playwright-converter": "workspace:*",
+    "@agentic-marketplace/selenium-output-validator": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@agentic-marketplace/github-mcp",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@agentic-marketplace/sdk": "workspace:*",
+    "simple-git": "^3.20.0",
+    "octokit": "^3.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
+  }
+}
