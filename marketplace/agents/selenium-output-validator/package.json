@@ -12,7 +12,8 @@
     "@agentic-marketplace/sdk": "workspace:*",
     "@agentic-marketplace/message-bus": "workspace:*",
     "@agentic-marketplace/registry": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.0.4"
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "dotenv": "^16.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

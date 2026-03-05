@@ -15,7 +15,8 @@
     "@modelcontextprotocol/sdk": "^1.0.4",
     "@agentic-marketplace/selenium-repo-scanner": "workspace:*",
     "@agentic-marketplace/selenium-playwright-converter": "workspace:*",
-    "@agentic-marketplace/selenium-output-validator": "workspace:*"
+    "@agentic-marketplace/selenium-output-validator": "workspace:*",
+    "dotenv": "^16.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

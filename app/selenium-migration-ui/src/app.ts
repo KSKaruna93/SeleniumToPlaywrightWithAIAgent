@@ -79,14 +79,11 @@ class SeleniumMigrationUI {
 
     const form = e.target as HTMLFormElement;
     const formData = new FormData(form);
-    // Hardcoded repo URL for testing
-    const repoUrl = "https://github.com/KSKaruna93/selenium_testng_POM.git";
-
+    const repoUrl = formData.get('repoUrl') as string;
     if (!repoUrl) {
-      this.showError('Please enter a repository URL');
+      this.showError('Please enter a valid GitHub repository URL.');
       return;
     }
-
     this.submitJob(repoUrl);
   }
 
@@ -116,7 +113,7 @@ class SeleniumMigrationUI {
 
       // Log initial event
       this.addLogEntry(`Job started: ${jobId}`);
-      this.addLogEntry(`Repository: ${repoUrl}`);
+      this.addLogEntry(`GitHub Repo: ${repoUrl}`);
       this.addLogEntry('Scanning repository...');
 
       // Start migration pipeline via orchestrator

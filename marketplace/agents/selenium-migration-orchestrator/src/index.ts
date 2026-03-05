@@ -1,3 +1,4 @@
+import 'dotenv/config.js';
 import { Agent, AgentMessage } from '@agentic-marketplace/sdk';
 import type { AgentCapability } from '@agentic-marketplace/registry';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -291,6 +292,12 @@ export class SeleniumMigrationOrchestrator extends Agent {
       job.progress.scanned = true;
       await this.logEvent(jobId, 'scanning-complete', { manifest: scanResult.data });
 
+      // Defensive: Ensure manifest has testFiles array
+      let manifest = scanResult.data;
+      if (!manifest || !Array.isArray(manifest.testFiles)) {
+        throw new Error('Conversion failed: manifest.testFiles is missing or not an array');
+      }
+
       // Step 2: Convert code
       job.state = 'converting';
       job.currentAgent = 'selenium-playwright-converter';
@@ -301,7 +308,7 @@ export class SeleniumMigrationOrchestrator extends Agent {
         this.sendMessage('selenium-playwright-converter', {
           task: 'convert',
           payload: {
-            manifest: scanResult.data,
+            manifest,
             jobId,
           },
         }),
@@ -326,7 +333,7 @@ export class SeleniumMigrationOrchestrator extends Agent {
         this.sendMessage('selenium-output-validator', {
           task: 'validate',
           payload: {
-            convertedFiles: conversionResult.data,
+            convertedFiles: conversionResult.data?.convertedFiles,
             jobId,
           },
         }),

@@ -1,3 +1,4 @@
+import 'dotenv/config.js';
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
@@ -5,6 +6,7 @@ import { fileURLToPath } from 'url';
 
 // If your orchestrator is authored in TypeScript, prefer importing without the .js extension.
 // If you're importing the compiled JS, keep the .js extension.
+
 import {SeleniumMigrationOrchestrator} from '@agentic-marketplace/selenium-migration-orchestrator';
 import { SeleniumRepoScanner } from '@agentic-marketplace/selenium-repo-scanner';
 import { SeleniumPlaywrightConverter } from '@agentic-marketplace/selenium-playwright-converter';

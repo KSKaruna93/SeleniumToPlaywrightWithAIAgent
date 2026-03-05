@@ -1,3 +1,4 @@
+import 'dotenv/config.js';
 import { Agent, AgentMessage } from '@agentic-marketplace/sdk';
 import type { AgentCapability } from '@agentic-marketplace/registry';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -325,7 +326,7 @@ export class SeleniumOutputValidator extends Agent {
 
     try {
       await this.observabilityClient.callTool({
-        name: 'log_event',
+        name: 'record_event',
         arguments: {
           jobId,
           eventType,

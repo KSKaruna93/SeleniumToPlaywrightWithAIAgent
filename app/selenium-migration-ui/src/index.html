@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Selenium to Playwright Migration UI</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Selenium to Playwright Migration</h1>
+      <div class="subtitle">Automate migration of Selenium tests to Playwright</div>
+    </div>
+    <div class="main-content">
+      <section id="job-form-section" class="section active">
+        <div class="section-header">
+          <h2>Start Migration Job</h2>
+          <p>Enter the GitHub repository URL containing your Selenium tests.</p>
+        </div>
+        <form id="job-form" class="job-form">
+          <div class="form-group">
+            <label for="repoUrl">GitHub Repository URL</label>
+            <input type="text" id="repoUrl" name="repoUrl" placeholder="https://github.com/user/repo" required>
+            <small>Provide the URL to your public or accessible GitHub repository containing Selenium tests.</small>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Start Migration</button>
+          </div>
+          <div id="form-error" class="error-message" style="display:none;"></div>
+        </form>
+      </section>
+      <section id="status-section" class="section" style="display:none;">
+        <div class="section-header">
+          <h2>Migration Status</h2>
+          <span id="job-id-display" class="job-id"></span>
+        </div>
+        <div class="status-container">
+          <div class="pipeline-stages">
+            <div id="stage-scanning" class="stage pending">
+              <div class="stage-icon">🔍</div>
+              <div class="stage-content">
+                <h3>Scanning</h3>
+                <p>Analyzing test files</p>
+              </div>
+              <div class="stage-status">Pending</div>
+            </div>
+            <div class="stage-arrow">→</div>
+            <div id="stage-converting" class="stage pending">
+              <div class="stage-icon">🔄</div>
+              <div class="stage-content">
+                <h3>Converting</h3>
+                <p>Translating to Playwright</p>
+              </div>
+              <div class="stage-status">Pending</div>
+            </div>
+            <div class="stage-arrow">→</div>
+            <div id="stage-validating" class="stage pending">
+              <div class="stage-icon">✅</div>
+              <div class="stage-content">
+                <h3>Validating</h3>
+                <p>Checking conversion quality</p>
+              </div>
+              <div class="stage-status">Pending</div>
+            </div>
+          </div>
+          <div class="status-log">
+            <h3>Status Log</h3>
+            <div id="status-log-content" class="log-content"></div>
+          </div>
+          <div class="status-actions">
+            <button id="cancel-job-btn" class="btn btn-secondary">Cancel Job</button>
+          </div>
+        </div>
+      </section>
+      <section id="results-section" class="section" style="display:none;">
+        <div class="section-header">
+          <h2>Migration Results</h2>
+          <span id="job-id-display" class="job-id"></span>
+        </div>
+        <div class="results-container">
+          <div class="confidence-report">
+            <h3>Confidence Report</h3>
+            <div class="report-stats">
+              <div class="stat">
+                <div class="stat-value" id="overall-confidence">-</div>
+                <div class="stat-label">Overall Confidence</div>
+              </div>
+              <div class="stat">
+                <div class="stat-value" id="high-confidence-count">-</div>
+                <div class="stat-label">High Confidence Files</div>
+              </div>
+              <div class="stat">
+                <div class="stat-value" id="low-confidence-count">-</div>
+                <div class="stat-label">Low Confidence Files</div>
+              </div>
+            </div>
+            <div id="low-confidence-items" class="low-confidence-section" style="display:none;">
+              <h4>Low Confidence Items</h4>
+              <div id="low-confidence-list" class="items-list"></div>
+            </div>
+          </div>
+          <div class="converted-files">
+            <h3>Converted Files</h3>
+            <div id="files-list" class="files-list"></div>
+          </div>
+        </div>
+        <div class="results-actions">
+          <button id="download-output-btn" class="btn btn-primary">Download Output ZIP</button>
+          <button id="download-report-btn" class="btn btn-secondary">Download Report JSON</button>
+          <button id="new-job-btn" class="btn btn-secondary">New Job</button>
+        </div>
+      </section>
+      <div id="file-viewer" class="file-viewer" style="display:none;">
+        <div class="file-viewer-content">
+          <div class="file-viewer-header">
+            <span id="file-viewer-title"></span>
+            <button id="close-viewer-btn" class="btn-close">&times;</button>
+          </div>
+          <pre id="file-code-content"></pre>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <p>&copy; 2026 Selenium to Playwright Migration UI</p>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -107,7 +107,7 @@ export abstract class Agent {
           from: this.name,
           to,
           task: payload.task,
-          payload,
+          payload: payload.payload,
           requestId
         }).catch(reject);
       }, 100);

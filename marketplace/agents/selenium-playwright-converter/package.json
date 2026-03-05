@@ -4,7 +4,7 @@
   "type": "module",
   "main": "./dist/index.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && cp -r src/resources dist/resources 2>/dev/null || xcopy src\\resources dist\\resources /S /I /Y >nul 2>&1 || true",
     "dev": "tsc --watch",
     "start": "node dist/index.js"
   },
@@ -12,7 +12,8 @@
     "@agentic-marketplace/sdk": "workspace:*",
     "@agentic-marketplace/message-bus": "workspace:*",
     "@agentic-marketplace/registry": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.0.4"
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "dotenv": "^16.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
