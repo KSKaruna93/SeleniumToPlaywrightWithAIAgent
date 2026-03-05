@@ -1,13 +1,23 @@
-import 'dotenv/config.js';
+import dotenv from 'dotenv';
+import { resolve } from 'path';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+// FIX: Explicitly resolve .env from repo root (5 levels up from agent src/)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const envPath = resolve(__dirname, '../../../../../.env');
+const dotenvResult = dotenv.config({ path: envPath });
+if (dotenvResult.error) {
+  console.warn(`[dotenv] Could not load .env from ${envPath}:`, dotenvResult.error.message);
+} else {
+  console.log(`[dotenv] Loaded .env from ${envPath}`);
+}
+
 import { Agent, AgentMessage } from '@agentic-marketplace/sdk';
 import type { AgentCapability } from '@agentic-marketplace/registry';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 interface MigrationManifest {
   repoUrl: string;
@@ -32,13 +42,9 @@ class SeleniumRepoScanner extends Agent {
   private observabilityClient: Client | null = null;
   private rateLimiterClient: Client | null = null;
 
-  constructor(
-      name: string,
-      bus: any,
-      version: string = '1.0.0'
-    ) {
-      super(name, bus, version);
-    }
+  constructor(name: string, bus: any, version: string = '1.0.0') {
+    super(name, bus, version);
+  }
 
   getCapabilities(): AgentCapability[] {
     return [
@@ -98,7 +104,7 @@ class SeleniumRepoScanner extends Agent {
       const githubMcpTransport = new StdioClientTransport({
         command: 'node',
         args: [githubMcpPath],
-        // FIX: Pass environment variables so GITHUB_TOKEN reaches the MCP server process
+        // FIX: Explicitly forward env so GITHUB_TOKEN reaches the MCP subprocess
         env: {
           ...process.env,
           GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? '',
@@ -106,13 +112,8 @@ class SeleniumRepoScanner extends Agent {
       });
 
       this.githubMcpClient = new Client(
-        {
-          name: 'repo-scanner-github-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'repo-scanner-github-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.githubMcpClient.connect(githubMcpTransport);
@@ -130,13 +131,8 @@ class SeleniumRepoScanner extends Agent {
       });
 
       this.filesystemMcpClient = new Client(
-        {
-          name: 'repo-scanner-filesystem-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'repo-scanner-filesystem-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.filesystemMcpClient.connect(filesystemMcpTransport);
@@ -154,13 +150,8 @@ class SeleniumRepoScanner extends Agent {
       });
 
       this.llmGatewayClient = new Client(
-        {
-          name: 'repo-scanner-llm-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'repo-scanner-llm-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.llmGatewayClient.connect(llmGatewayTransport);
@@ -178,13 +169,8 @@ class SeleniumRepoScanner extends Agent {
       });
 
       this.observabilityClient = new Client(
-        {
-          name: 'repo-scanner-observability-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'repo-scanner-observability-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.observabilityClient.connect(observabilityTransport);
@@ -202,13 +188,8 @@ class SeleniumRepoScanner extends Agent {
       });
 
       this.rateLimiterClient = new Client(
-        {
-          name: 'repo-scanner-rate-limiter-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'repo-scanner-rate-limiter-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.rateLimiterClient.connect(rateLimiterTransport);
@@ -234,7 +215,6 @@ class SeleniumRepoScanner extends Agent {
     throw new Error(`Unknown task: ${message.task}`);
   }
 
-  // FIX: Helper to wrap any MCP tool call with a timeout
   private async callToolWithTimeout(
     client: Client,
     toolName: string,
@@ -251,15 +231,11 @@ class SeleniumRepoScanner extends Agent {
 
   private async scanRepository(repoUrl: string, jobId: string): Promise<any> {
     console.log(`[repo-scanner] Scanning repository: ${repoUrl}`);
-
-    // FIX: Log token presence upfront for easier diagnostics
     console.log(`[scanner] GITHUB_TOKEN present: ${!!process.env.GITHUB_TOKEN}`);
 
     try {
-      // Check rate limit before cloning
       await this.checkRateLimit(jobId, 'github-clone');
 
-      // Clone repository via github-mcp
       if (!this.githubMcpClient) {
         throw new Error('github-mcp not connected');
       }
@@ -267,18 +243,12 @@ class SeleniumRepoScanner extends Agent {
       await this.logEvent(jobId, 'clone-started', { repoUrl });
 
       console.log('[scanner] Calling clone_repo...');
-
-      // FIX: Wrap clone_repo in a timeout (60s — cloning can be slow)
       const cloneResult = await this.callToolWithTimeout(
         this.githubMcpClient,
         'clone_repo',
-        {
-          url: repoUrl,
-          targetPath: `/tmp/selenium-migration-${jobId}`,
-        },
+        { url: repoUrl, targetPath: `/tmp/selenium-migration-${jobId}` },
         60000
       );
-
       console.log('[scanner] clone_repo returned');
 
       const cloneContent = (cloneResult.content as { type: string; text: string }[])[0];
@@ -289,20 +259,15 @@ class SeleniumRepoScanner extends Agent {
       }
 
       await this.logEvent(jobId, 'clone-complete', {});
-
-      // Get file tree
       await this.logEvent(jobId, 'file-tree-scan-started', {});
 
       console.log('[scanner] Calling get_file_tree...');
-
-      // FIX: Wrap get_file_tree in a timeout (30s)
       const fileTreeResult = await this.callToolWithTimeout(
         this.githubMcpClient,
         'get_file_tree',
         { path: cloneData.path },
         30000
       );
-
       console.log('[scanner] get_file_tree returned');
 
       const fileTreeContent = (fileTreeResult.content as { type: string; text: string }[])[0];
@@ -310,26 +275,15 @@ class SeleniumRepoScanner extends Agent {
 
       await this.logEvent(jobId, 'file-tree-scan-complete', {});
 
-      // Identify Selenium test files and extract structure
-      const manifest = await this.buildMigrationManifest(
-        repoUrl,
-        fileTreeData.files,
-        jobId
-      );
+      const manifest = await this.buildMigrationManifest(repoUrl, fileTreeData.files, jobId);
 
       await this.logEvent(jobId, 'manifest-generated', { manifest });
 
-      return {
-        success: true,
-        data: manifest,
-      };
+      return { success: true, data: manifest };
     } catch (error: any) {
       console.error(`[scanner] scanRepository error: ${error.message}`);
       await this.logEvent(jobId, 'scan-error', { error: error.message });
-      return {
-        success: false,
-        error: error.message,
-      };
+      return { success: false, error: error.message };
     }
   }
 
@@ -337,51 +291,31 @@ class SeleniumRepoScanner extends Agent {
     console.log(`[repo-scanner] Extracting test structure from: ${filePath}`);
 
     try {
-      if (!this.filesystemMcpClient) {
-        throw new Error('filesystem-mcp not connected');
-      }
+      if (!this.filesystemMcpClient) throw new Error('filesystem-mcp not connected');
 
-      // Read file contents
       const readResult = await this.callToolWithTimeout(
-        this.filesystemMcpClient,
-        'read_file',
-        { path: filePath },
-        15000
+        this.filesystemMcpClient, 'read_file', { path: filePath }, 15000
       );
-
       const readContent = (readResult.content as { type: string; text: string }[])[0];
       const fileContent = JSON.parse(readContent.text);
 
-      // Use LLM to extract test intent
-      if (!this.llmGatewayClient) {
-        throw new Error('llm-gateway not connected');
-      }
+      if (!this.llmGatewayClient) throw new Error('llm-gateway not connected');
 
       const intentResult = await this.callToolWithTimeout(
         this.llmGatewayClient,
         'reason',
-        {
-          prompt: `Analyze this Selenium test file and extract the test intent and structure:\n\n${fileContent.content}`,
-        },
+        { prompt: `Analyze this Selenium test file and extract the test intent and structure:\n\n${fileContent.content}` },
         30000
       );
-
       const intentContent = (intentResult.content as { type: string; text: string }[])[0];
       const intentData = JSON.parse(intentContent.text);
 
       return {
         success: true,
-        data: {
-          filePath,
-          intent: intentData.content || intentData,
-          framework: 'selenium',
-        },
+        data: { filePath, intent: intentData.content || intentData, framework: 'selenium' },
       };
     } catch (error: any) {
-      return {
-        success: false,
-        error: error.message,
-      };
+      return { success: false, error: error.message };
     }
   }
 
@@ -390,68 +324,61 @@ class SeleniumRepoScanner extends Agent {
     files: Array<{ path: string; type: string; size?: number }>,
     jobId: string
   ): Promise<MigrationManifest> {
-    // Filter for Selenium test files (by extension and content)
     const testFiles = files.filter((f) =>
       f.type === 'file' &&
       (f.path.endsWith('.java') || f.path.endsWith('.py') || f.path.endsWith('.js') || f.path.endsWith('.ts')) &&
       (f.path.toLowerCase().includes('selenium') || f.path.toLowerCase().includes('test') || f.path.toLowerCase().includes('spec'))
     );
 
-    const testFileResults = [];
-    let totalTests = 0;
+    console.log(`[scanner] Found ${testFiles.length} test files — processing in parallel...`);
 
-    for (const file of testFiles) {
-      // Read file content
-      let fileContent = '';
-      try {
-        if (this.filesystemMcpClient) {
-          const readResult = await this.callToolWithTimeout(
-            this.filesystemMcpClient,
-            'read_file',
-            { path: file.path },
-            15000
-          );
-          const readContent = (readResult.content as { type: string; text: string }[])[0];
-          const fileData = JSON.parse(readContent.text);
-          fileContent = fileData.content;
+    // FIX: Process all files in parallel instead of sequentially
+    const testFileResults = await Promise.all(
+      testFiles.map(async (file) => {
+        let fileContent = '';
+        try {
+          if (this.filesystemMcpClient) {
+            const readResult = await this.callToolWithTimeout(
+              this.filesystemMcpClient, 'read_file', { path: file.path }, 15000
+            );
+            const readContent = (readResult.content as { type: string; text: string }[])[0];
+            const fileData = JSON.parse(readContent.text);
+            fileContent = fileData.content;
+          }
+        } catch (e) {
+          fileContent = '';
         }
-      } catch (e) {
-        fileContent = '';
-      }
 
-      // Use LLM to extract test cases and intent
-      let testCount = 0;
-      let intent = '';
-      try {
-        if (this.llmGatewayClient && fileContent) {
-          const intentResult = await this.callToolWithTimeout(
-            this.llmGatewayClient,
-            'reason',
-            {
-              prompt: `Analyze this Selenium test file and extract:\n- The number of test cases\n- The names of the test cases\n- The overall intent of the file\nReturn a JSON object with keys: testCount, testNames, intent.\n\nFile content:\n${fileContent}`,
-            },
-            30000
-          );
-          const intentContent = (intentResult.content as { type: string; text: string }[])[0];
-          const intentData = JSON.parse(intentContent.text);
-          testCount = intentData.testCount || 0;
-          intent = intentData.intent || '';
-          totalTests += testCount;
+        let testCount = 0;
+        let intent = '';
+        try {
+          if (this.llmGatewayClient && fileContent) {
+            const intentResult = await this.callToolWithTimeout(
+              this.llmGatewayClient,
+              'reason',
+              {
+                prompt: `Analyze this Selenium test file and extract:\n- The number of test cases\n- The names of the test cases\n- The overall intent of the file\nReturn a JSON object with keys: testCount, testNames, intent.\n\nFile content:\n${fileContent}`,
+              },
+              30000
+            );
+            const intentContent = (intentResult.content as { type: string; text: string }[])[0];
+            const intentData = JSON.parse(intentContent.text);
+            testCount = intentData.testCount || 0;
+            intent = intentData.intent || '';
+          }
+        } catch (e) {
+          testCount = 0;
+          intent = '';
         }
-      } catch (e) {
-        testCount = 0;
-        intent = '';
-      }
 
-      testFileResults.push({
-        path: file.path,
-        framework: 'selenium',
-        testCount,
-        intent,
-      });
-    }
+        console.log(`[scanner] Processed: ${file.path} (${testCount} tests)`);
+        return { path: file.path, framework: 'selenium', testCount, intent };
+      })
+    );
 
-    const manifest: MigrationManifest = {
+    const totalTests = testFileResults.reduce((sum, f) => sum + f.testCount, 0);
+
+    return {
       repoUrl,
       scanDate: new Date().toISOString(),
       testFiles: testFileResults,
@@ -461,23 +388,14 @@ class SeleniumRepoScanner extends Agent {
         frameworks: ['selenium'],
       },
     };
-
-    return manifest;
   }
 
   private async checkRateLimit(jobId: string, operation: string): Promise<void> {
-    if (!this.rateLimiterClient) {
-      return;
-    }
-
+    if (!this.rateLimiterClient) return;
     try {
       await this.rateLimiterClient.callTool({
         name: 'check_limit',
-        arguments: {
-          agent: 'selenium-repo-scanner',
-          operation,
-          jobId,
-        },
+        arguments: { agent: 'selenium-repo-scanner', operation, jobId },
       });
     } catch (error) {
       console.warn('Rate limit check failed:', error);
@@ -489,7 +407,6 @@ class SeleniumRepoScanner extends Agent {
       console.log(`[observability] ${eventType}:`, data);
       return;
     }
-
     try {
       await this.observabilityClient.callTool({
         name: 'record_event',

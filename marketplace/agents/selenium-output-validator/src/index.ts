@@ -1,13 +1,23 @@
-import 'dotenv/config.js';
+import dotenv from 'dotenv';
+import { resolve } from 'path';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+// FIX: Explicitly resolve .env from repo root (5 levels up from agent src/)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const envPath = resolve(__dirname, '../../../../../.env');
+const dotenvResult = dotenv.config({ path: envPath });
+if (dotenvResult.error) {
+  console.warn(`[dotenv] Could not load .env from ${envPath}:`, dotenvResult.error.message);
+} else {
+  console.log(`[dotenv] Loaded .env from ${envPath}`);
+}
+
 import { Agent, AgentMessage } from '@agentic-marketplace/sdk';
 import type { AgentCapability } from '@agentic-marketplace/registry';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 interface ConfidenceReport {
   totalFiles: number;
@@ -66,8 +76,8 @@ export class SeleniumOutputValidator extends Agent {
   }
 
   async start(): Promise<void> {
+    await super.start(); // FIX: initialize bus before connectMCP
     await this.connectMCP();
-    await super.start();
   }
 
   private async connectMCP(): Promise<void> {
@@ -80,13 +90,8 @@ export class SeleniumOutputValidator extends Agent {
       });
 
       this.filesystemMcpClient = new Client(
-        {
-          name: 'validator-filesystem-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'validator-filesystem-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.filesystemMcpClient.connect(filesystemMcpTransport);
@@ -104,13 +109,8 @@ export class SeleniumOutputValidator extends Agent {
       });
 
       this.llmGatewayClient = new Client(
-        {
-          name: 'validator-llm-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'validator-llm-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.llmGatewayClient.connect(llmGatewayTransport);
@@ -128,13 +128,8 @@ export class SeleniumOutputValidator extends Agent {
       });
 
       this.observabilityClient = new Client(
-        {
-          name: 'validator-observability-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'validator-observability-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.observabilityClient.connect(observabilityTransport);
@@ -152,13 +147,8 @@ export class SeleniumOutputValidator extends Agent {
       });
 
       this.rateLimiterClient = new Client(
-        {
-          name: 'validator-rate-limiter-client',
-          version: '1.0.0',
-        },
-        {
-          capabilities: {},
-        }
+        { name: 'validator-rate-limiter-client', version: '1.0.0' },
+        { capabilities: {} }
       );
 
       await this.rateLimiterClient.connect(rateLimiterTransport);
@@ -183,36 +173,33 @@ export class SeleniumOutputValidator extends Agent {
   }
 
   private async validateConvertedFiles(convertedFiles: any[], jobId: string): Promise<any> {
-    console.log(`[validator] Validating ${convertedFiles.length} converted files`);
+    console.log(`[validator] Validating ${convertedFiles.length} converted files in parallel...`);
 
     try {
       await this.logEvent(jobId, 'validation-started', { fileCount: convertedFiles.length });
 
-      const validationResults = [];
-      const lowConfidenceItems = [];
-
-      for (const file of convertedFiles) {
-        await this.logEvent(jobId, 'file-validation-started', { file: file.newPath });
-
-        const validation = await this.validateFile(file, jobId);
-        validationResults.push(validation);
-
-        if (validation.confidence < 0.8) {
-          lowConfidenceItems.push({
+      // FIX: Validate all files in parallel instead of sequentially
+      const validationResults = await Promise.all(
+        convertedFiles.map(async (file) => {
+          await this.logEvent(jobId, 'file-validation-started', { file: file.newPath });
+          const validation = await this.validateFile(file, jobId);
+          await this.logEvent(jobId, 'file-validation-complete', {
             file: file.newPath,
-            issue: validation.issues.join('; '),
             confidence: validation.confidence,
-            recommendation: validation.recommendation,
           });
-        }
+          return validation;
+        })
+      );
 
-        await this.logEvent(jobId, 'file-validation-complete', {
-          file: file.newPath,
-          confidence: validation.confidence,
-        });
-      }
+      const lowConfidenceItems = validationResults
+        .filter((v) => v.confidence < 0.8)
+        .map((v) => ({
+          file: v.file,
+          issue: v.issues.join('; '),
+          confidence: v.confidence,
+          recommendation: v.recommendation,
+        }));
 
-      // Generate confidence report
       const report = await this.generateConfidenceReport({
         validationResults,
         lowConfidenceItems,
@@ -224,16 +211,10 @@ export class SeleniumOutputValidator extends Agent {
         lowConfidenceCount: lowConfidenceItems.length,
       });
 
-      return {
-        success: true,
-        data: report,
-      };
+      return { success: true, data: report };
     } catch (error: any) {
       await this.logEvent(jobId, 'validation-error', { error: error.message });
-      return {
-        success: false,
-        error: error.message,
-      };
+      return { success: false, error: error.message };
     }
   }
 
@@ -243,7 +224,7 @@ export class SeleniumOutputValidator extends Agent {
     const issues: string[] = [];
     let confidence = 1.0;
 
-    // Check for common conversion issues
+    // Static checks — fast, no LLM needed
     if (!file.content || file.content.length === 0) {
       issues.push('Empty file content');
       confidence -= 0.3;
@@ -259,8 +240,8 @@ export class SeleniumOutputValidator extends Agent {
       confidence -= 0.3;
     }
 
-    // Use LLM to assess code quality
-    if (this.llmGatewayClient && file.content) {
+    // LLM quality assessment (only if content looks valid)
+    if (this.llmGatewayClient && file.content && file.content.length > 50) {
       try {
         const assessmentResult = await this.llmGatewayClient.callTool({
           name: 'reason',
@@ -272,26 +253,22 @@ export class SeleniumOutputValidator extends Agent {
         const assessmentContent = (assessmentResult.content as { type: string; text: string }[])[0];
         const assessment = JSON.parse(assessmentContent.text);
 
-        if (assessment.issues) {
+        if (assessment.issues && Array.isArray(assessment.issues)) {
           issues.push(...(assessment.issues as string[]));
           confidence -= 0.1;
         }
       } catch (error) {
-        console.warn('Could not assess code quality:', error);
+        console.warn(`[validator] Could not assess code quality for ${file.newPath}:`, error);
       }
     }
 
-    // Ensure confidence is between 0 and 1
     confidence = Math.max(0, Math.min(1, confidence));
 
     return {
       file: file.newPath,
       confidence,
       issues,
-      recommendation:
-        confidence < 0.8
-          ? 'Manual review recommended'
-          : 'Ready for testing',
+      recommendation: confidence < 0.8 ? 'Manual review recommended' : 'Ready for testing',
     };
   }
 

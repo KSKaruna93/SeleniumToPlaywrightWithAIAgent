@@ -89,7 +89,7 @@ export abstract class Agent {
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         reject(new Error(`Request timeout waiting for ${to}`));
-      }, 15000);
+      }, 30000);
       
       const responseSub = this.bus.subscribe(responseSubject, (response) => {
         clearTimeout(timeout);
