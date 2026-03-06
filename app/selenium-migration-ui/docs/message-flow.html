@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Selenium Migration - Message Flow Sequence Diagram</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+        .header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+        .content {
+            padding: 30px;
+        }
+        .diagram-wrapper {
+            background: #f8f9fa;
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 30px;
+            overflow-x: auto;
+        }
+        .mermaid {
+            display: flex;
+            justify-content: center;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            justify-content: center;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 14px;
+            border: none;
+            border-radius: 4px;
+            background: #667eea;
+            color: white;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #764ba2;
+        }
+        .field-descriptions {
+            margin-top: 30px;
+        }
+        .field-descriptions h2 {
+            color: #333;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+        .field-group {
+            margin-bottom: 25px;
+        }
+        .field-group h3 {
+            color: #667eea;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .field-group h3::before {
+            content: '';
+            width: 8px;
+            height: 8px;
+            background: #667eea;
+            border-radius: 50%;
+        }
+        .field-list {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            border-left: 4px solid #667eea;
+        }
+        .field-item {
+            margin-bottom: 12px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .field-item:last-child {
+            margin-bottom: 0;
+        }
+        .field-name {
+            font-weight: 600;
+            color: #333;
+        }
+        .field-type {
+            color: #764ba2;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .field-description {
+            color: #666;
+            margin-top: 4px;
+        }
+        .steps {
+            background: #e8f5e9;
+            padding: 20px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            border-left: 4px solid #4caf50;
+        }
+        .steps h3 {
+            color: #2e7d32;
+            margin-bottom: 15px;
+        }
+        .step {
+            margin-bottom: 12px;
+            font-size: 14px;
+            color: #333;
+        }
+        .step strong {
+            color: #2e7d32;
+        }
+        .step-num {
+            display: inline-block;
+            width: 24px;
+            height: 24px;
+            background: #4caf50;
+            color: white;
+            border-radius: 50%;
+            text-align: center;
+            line-height: 24px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        .note {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 20px;
+            font-size: 14px;
+            color: #856404;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Selenium Migration - Message Flow</h1>
+            <p>Sequence Diagram showing Agent-to-Agent Communication via NATS Message Bus</p>
+        </div>
+        
+        <div class="content">
+            <div class="steps">
+                <h3>Process Overview</h3>
+                <div class="step"><span class="step-num">1</span><strong>Scanning Phase:</strong> Repository is cloned and test files are analyzed</div>
+                <div class="step"><span class="step-num">2</span><strong>Conversion Phase:</strong> Selenium tests are converted to Playwright TypeScript</div>
+                <div class="step"><span class="step-num">3</span><strong>Validation Phase:</strong> Converted files are validated and confidence scores are generated</div>
+            </div>
+
+            <div class="controls">
+                <button onclick="downloadDiagram()">📥 Save as PNG</button>
+                <button onclick="printDiagram()">🖨️ Print</button>
+            </div>
+
+            <div class="diagram-wrapper">
+                <div class="mermaid" id="diagram">
+sequenceDiagram
+    actor User
+    participant UI as UI Server<br/>Express
+    participant MB as Message Bus<br/>NATS
+    participant ORK as Orchestrator<br/>Agent
+    participant SCAN as RepoScanner<br/>Agent
+    participant CONV as Converter<br/>Agent
+    participant VAL as Validator<br/>Agent
+    participant MCP as MCP Servers<br/>GitHub/LLM/FS
+
+    User->>UI: ① Submit Migration Request<br/>{repoUrl, jobId}
+    UI->>MB: ② POST /api/migrate<br/>[MigrateRequestBody]
+    MB->>ORK: ③ Publish Message<br/>topic: agent.orchestrator
+    
+    ORK->>ORK: ④ Create Job Entry<br/>state='scanning'
+    ORK->>MB: ⑤ Publish Scan Request<br/>topic: agent.repo-scanner<br/>{jobId, repoUrl}
+    
+    MB->>SCAN: ⑥ Receive Task Message<br/>[AgentMessage]
+    SCAN->>MCP: ⑦ Call github-mcp<br/>fetch_repository(repoUrl)
+    MCP-->>SCAN: ⑧ Repository Data<br/>{files, structure}
+    SCAN->>MCP: ⑨ Call filesystem-mcp<br/>extract_tests(files)
+    MCP-->>SCAN: ⑩ Test Manifest<br/>{testFiles, summary}
+    SCAN->>MCP: ⑪ Call llm-gateway<br/>analyze_test_intent(manifest)
+    MCP-->>SCAN: ⑫ Analysis Results<br/>{intent, metadata}
+    
+    SCAN->>MB: ⑬ Publish Scan Complete<br/>topic: response.orchestrator<br/>[ScanResults]
+    MB->>ORK: ⑭ Receive Scan Results
+    ORK->>ORK: ⑮ Update Progress<br/>scanned=true<br/>state='converting'
+    
+    ORK->>MB: ⑯ Publish Convert Request<br/>topic: agent.converter<br/>{manifest, jobId}
+    MB->>CONV: ⑰ Receive Task Message
+    
+    CONV->>MCP: ⑱ Call llm-gateway<br/>convert_selenium_to_playwright()<br/>(batch conversion)
+    MCP-->>CONV: ⑲ Converted Code<br/>{files, conversions}
+    CONV->>MCP: ⑳ Call filesystem-mcp<br/>prepare_project_structure()
+    MCP-->>CONV: ㉑ Project Setup Complete
+    
+    CONV->>MB: ㉒ Publish Convert Complete<br/>topic: response.orchestrator<br/>[ConvertResults]
+    MB->>ORK: ㉓ Receive Convert Results
+    ORK->>ORK: ㉔ Update Progress<br/>converted=true<br/>state='validating'
+    
+    ORK->>MB: ㉕ Publish Validate Request<br/>topic: agent.validator<br/>{convertedFiles, jobId}
+    MB->>VAL: ㉖ Receive Task Message
+    
+    VAL->>MCP: ㉗ Call filesystem-mcp<br/>validate_files()
+    MCP-->>VAL: ㉘ Validation Results<br/>{valid, issues}
+    VAL->>MCP: ㉙ Call llm-gateway<br/>quality_check()
+    MCP-->>VAL: ㉚ Quality Metrics<br/>{score, confidence}
+    VAL->>MCP: ㉛ Call rate-limiter<br/>check_api_usage()
+    MCP-->>VAL: ㉜ Rate Limit Status
+    
+    VAL->>MB: ㉝ Publish Validate Complete<br/>topic: response.orchestrator<br/>[ValidationResults]
+    MB->>ORK: ㉞ Receive Validation Results
+    ORK->>ORK: ㉟ Update Job State<br/>validated=true<br/>state='complete'<br/>Store results
+    
+    ORK->>UI: ㊱ Return Job Results<br/>[JobResults]
+    UI->>User: ㊲ Display Results<br/>Ready for Download
+                </div>
+            </div>
+
+            <div class="field-descriptions">
+                <h2>Message Field Definitions</h2>
+
+                <div class="field-group">
+                    <h3>① User Submit Migration Request</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">repoUrl</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">GitHub repository URL (e.g., "https://github.com/user/repo")</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">jobId</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Unique job identifier generated by UI (format: "job-{timestamp}-{random}")</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>② POST /api/migrate [MigrateRequestBody]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">repoUrl</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">GitHub repository URL</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">jobId</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Unique job identifier for tracking</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>③ Publish Message to agent.orchestrator [AgentMessage]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">from</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Message origin ("ui")</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">to</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Message destination ("agent")</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">task</span>
+                            <span class="field-type">enum</span>
+                            <div class="field-description">"migrate" | "get-status" | "escalate"</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">payload</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">{repoUrl: string, jobId: string}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>④ Create Job Entry [MigrationJob]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">jobId</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Unique job identifier</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">repoUrl</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Target repository URL</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">state</span>
+                            <span class="field-type">enum</span>
+                            <div class="field-description">'idle' | 'scanning' | 'converting' | 'validating' | 'complete' | 'error'</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">startTime</span>
+                            <span class="field-type">Date</span>
+                            <div class="field-description">Job start timestamp</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">progress</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">{scanned: boolean, converted: boolean, validated: boolean}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>⑥ Receive Task Message [AgentMessage]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">from</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Message source ("orchestrator")</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">to</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Message destination ("agent")</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">task</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">"scan" | "convert" | "validate"</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">payload</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">Task-specific parameters including jobId</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>⑧ Repository Data [RepoData]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">files</span>
+                            <span class="field-type">string[]</span>
+                            <div class="field-description">List of file paths in repository</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">structure</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">Directory structure metadata</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>⑩ Test Manifest [MigrationManifest]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">repoUrl</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Repository URL</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">scanDate</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">ISO timestamp of scan</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">testFiles</span>
+                            <span class="field-type">array</span>
+                            <div class="field-description">Array of {path, framework, testCount, intent}</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">summary</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">{totalFiles, totalTests, frameworks}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>⑬ Publish Scan Complete [ScanResults]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">jobId</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">corresponding job identifier</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">manifest</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">Complete migration manifest</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">status</span>
+                            <span class="field-type">enum</span>
+                            <div class="field-description">"success" | "error"</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">duration</span>
+                            <span class="field-type">number</span>
+                            <div class="field-description">Scan duration in milliseconds</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>⑲ Converted Code [ConvertedFile]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">originalPath</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Original Selenium test file path</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">newPath</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">New Playwright test file path</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">content</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Converted TypeScript code</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">conversionNotes</span>
+                            <span class="field-type">string[]</span>
+                            <div class="field-description">Notes about conversion process</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">isScaffold</span>
+                            <span class="field-type">boolean</span>
+                            <div class="field-description">Whether this is generated scaffold (config, package.json, etc)</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>㉘ Validation Results [ValidationResult]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">valid</span>
+                            <span class="field-type">boolean</span>
+                            <div class="field-description">Whether file is valid Playwright code</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">issues</span>
+                            <span class="field-type">array</span>
+                            <div class="field-description">List of issues found during validation</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">filePath</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Path to validated file</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>㉚ Quality Metrics [QualityMetrics]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">score</span>
+                            <span class="field-type">number 0-100</span>
+                            <div class="field-description">Overall quality score</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">confidence</span>
+                            <span class="field-type">number 0-1</span>
+                            <div class="field-description">Confidence level of conversion accuracy</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">warnings</span>
+                            <span class="field-type">string[]</span>
+                            <div class="field-description">Warnings about potential issues</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">recommendations</span>
+                            <span class="field-type">string[]</span>
+                            <div class="field-description">Recommendations for manual review</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>㉝ Publish Validate Complete [ValidationResults]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">jobId</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Corresponding job identifier</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">confidenceReport</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">Aggregated confidence metrics</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">status</span>
+                            <span class="field-type">enum</span>
+                            <div class="field-description">"success" | "error"</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">duration</span>
+                            <span class="field-type">number</span>
+                            <div class="field-description">Validation duration in milliseconds</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <h3>㊱ Return Job Results [JobResults]</h3>
+                    <div class="field-list">
+                        <div class="field-item">
+                            <span class="field-name">jobId</span>
+                            <span class="field-type">string</span>
+                            <div class="field-description">Final job identifier</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">status</span>
+                            <span class="field-type">enum</span>
+                            <div class="field-description">"complete" | "error" | "partial"</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">results</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">{scanning, conversion, validation} results</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">convertedFiles</span>
+                            <span class="field-type">array</span>
+                            <div class="field-description">All converted files with metadata</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">confidenceReport</span>
+                            <span class="field-type">object</span>
+                            <div class="field-description">Aggregated confidence metrics</div>
+                        </div>
+                        <div class="field-item">
+                            <span class="field-name">totalDuration</span>
+                            <span class="field-type">number</span>
+                            <div class="field-description">Total migration time in milliseconds</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="note">
+                <strong>📌 Note:</strong> To save this diagram as PNG, click the "Save as PNG" button which will download it to your computer. You can also print it using the "Print" button. All message flows use NATS message bus for asynchronous A2A (Agent-to-Agent) communication.
+            </div>
+        </div>
+    </div>
+
+    <script>
+        mermaid.initialize({ startOnLoad: true, theme: 'default', securityLevel: 'loose' });
+        mermaid.contentLoaded();
+
+        function downloadDiagram() {
+            // Use html2canvas or a similar library to convert diagram to PNG
+            // For now, we'll use the browser's built-in functionality
+            const element = document.getElementById('diagram');
+            const svg = element.querySelector('svg');
+            
+            if (svg) {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                const width = svg.viewBox.baseVal.width || 1400;
+                const height = svg.viewBox.baseVal.height || 2000;
+                
+                canvas.width = width;
+                canvas.height = height;
+                
+                // Convert SVG to image
+                const data = new XMLSerializer().serializeToString(svg);
+                const img = new Image();
+                img.onload = function() {
+                    ctx.drawImage(img, 0, 0);
+                    const link = document.createElement('a');
+                    link.href = canvas.toDataURL('image/png');
+                    link.download = 'selenium-migration-message-flow.png';
+                    link.click();
+                };
+                img.src = 'data:image/svg+xml;base64,' + btoa(data);
+            } else {
+                alert('Please wait for the diagram to load completely before downloading.');
+            }
+        }
+
+        function printDiagram() {
+            const printWindow = window.open('', '', 'width=1400,height=800');
+            const element = document.getElementById('diagram');
+            printWindow.document.write('<html><head><title>Print Diagram</title></head><body>');
+            printWindow.document.write(element.innerHTML);
+            printWindow.document.write('</body></html>');
+            printWindow.document.close();
+            printWindow.print();
+        }
+    </script>
+</body>
+</html>
