@@ -3,39 +3,77 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Selenium to Playwright Migration UI</title>
+  <title>Selenium → Playwright Migration</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <h1>Selenium to Playwright Migration</h1>
-      <div class="subtitle">Automate migration of Selenium tests to Playwright</div>
+  <!-- ── Header ────────────────────────────────────────────────────────── -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="header-brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+            <path d="M3 13 L13 3 L23 13 L13 23 Z" stroke="currentColor" stroke-width="1.6" fill="none"/>
+            <circle cx="13" cy="13" r="3" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">MIGRATE</span>
+          <span class="brand-sub">selenium → playwright</span>
+        </div>
+      </div>
+      <div class="header-pill" id="header-status-pill">
+        <span class="pill-dot"></span>
+        <span class="pill-text">ready</span>
+      </div>
     </div>
-    <div class="main-content">
-      <section id="job-form-section" class="section active">
+  </header>
+
+  <!-- ── Main ─────────────────────────────────────────────────────────── -->
+  <main class="site-main">
+    <div class="content-wrap">
+
+      <!-- ── 01 FORM ──────────────────────────────────────────────────── -->
+      <section id="job-form-section" class="section active" aria-label="Start migration">
+        <div class="section-eyebrow">01 / SOURCE</div>
         <div class="section-header">
-          <h2>Start Migration Job</h2>
+          <h1>Start Migration Job</h1>
           <p>Enter the GitHub repository URL containing your Selenium tests.</p>
         </div>
-        <form id="job-form" class="job-form">
+
+        <form id="job-form" class="job-form" novalidate>
           <div class="form-group">
             <label for="repoUrl">GitHub Repository URL</label>
-            <input type="text" id="repoUrl" name="repoUrl" placeholder="https://github.com/user/repo" required>
+            <input
+              type="url" id="repoUrl" name="repoUrl"
+              placeholder="https://github.com/user/repo"
+              autocomplete="off" spellcheck="false" required
+            >
             <small>Provide the URL to your public or accessible GitHub repository containing Selenium tests.</small>
           </div>
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Start Migration</button>
+            <button type="submit" class="btn btn-primary" id="start-btn">
+              Start Migration <span class="btn-arrow">→</span>
+            </button>
           </div>
-          <div id="form-error" class="error-message" style="display:none;"></div>
+          <div id="form-error" class="error-message" role="alert" hidden></div>
         </form>
       </section>
-      <section id="status-section" class="section" style="display:none;">
+
+      <!-- ── 02 STATUS ─────────────────────────────────────────────────── -->
+      <section id="status-section" class="section" style="display:none" aria-label="Migration progress">
+        <div class="section-eyebrow">02 / PIPELINE</div>
         <div class="section-header">
           <h2>Migration Status</h2>
           <span id="job-id-display" class="job-id"></span>
         </div>
+
         <div class="status-container">
+
+          <!-- Pipeline stages -->
           <div class="pipeline-stages">
             <div id="stage-scanning" class="stage pending">
               <div class="stage-icon">🔍</div>
@@ -64,67 +102,142 @@
               <div class="stage-status">Pending</div>
             </div>
           </div>
-          <div class="status-log">
-            <h3>Status Log</h3>
-            <div id="status-log-content" class="log-content"></div>
+
+          <!-- Animated progress bar -->
+          <div class="progress-track">
+            <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+            <span class="progress-label" id="progress-label">Initialising…</span>
           </div>
+
+          <!-- Progress by file type (injected by JS) -->
+          <div id="progress-by-type-wrap"></div>
+
+          <!-- Status log -->
+          <div class="status-log">
+            <div class="log-header-row">
+              <h3>Status Log</h3>
+              <button class="btn-text-sm" id="log-clear-btn" type="button">Clear</button>
+            </div>
+            <div id="status-log-content" class="log-content" role="log" aria-live="polite"></div>
+          </div>
+
           <div class="status-actions">
-            <button id="cancel-job-btn" class="btn btn-secondary">Cancel Job</button>
+            <button id="cancel-job-btn" class="btn btn-secondary" type="button">Cancel Job</button>
           </div>
         </div>
       </section>
-      <section id="results-section" class="section" style="display:none;">
+
+      <!-- ── 03 RESULTS ────────────────────────────────────────────────── -->
+      <section id="results-section" class="section" style="display:none" aria-label="Migration results">
+        <div class="section-eyebrow">03 / RESULTS</div>
         <div class="section-header">
-          <h2>Migration Results</h2>
-          <span id="job-id-display" class="job-id"></span>
+          <h2 id="results-headline">Migration Results</h2>
+          <span id="results-job-id-display" class="job-id"></span>
         </div>
+
         <div class="results-container">
+
+          <!-- ── Confidence Report ──────────────────────────────────── -->
           <div class="confidence-report">
             <h3>Confidence Report</h3>
             <div class="report-stats">
               <div class="stat">
-                <div class="stat-value" id="overall-confidence">-</div>
+                <div class="stat-value" id="overall-confidence">—</div>
                 <div class="stat-label">Overall Confidence</div>
               </div>
               <div class="stat">
-                <div class="stat-value" id="high-confidence-count">-</div>
+                <div class="stat-value stat-value--good" id="high-confidence-count">—</div>
                 <div class="stat-label">High Confidence Files</div>
               </div>
               <div class="stat">
-                <div class="stat-value" id="low-confidence-count">-</div>
+                <div class="stat-value stat-value--warn" id="low-confidence-count">—</div>
                 <div class="stat-label">Low Confidence Files</div>
               </div>
+              <div class="stat">
+                <div class="stat-value" id="total-files-stat">—</div>
+                <div class="stat-label">Total Files</div>
+              </div>
             </div>
-            <div id="low-confidence-items" class="low-confidence-section" style="display:none;">
-              <h4>Low Confidence Items</h4>
+
+            <!-- Confidence gauge bar -->
+            <div class="confidence-gauge-wrap">
+              <div class="confidence-gauge-track">
+                <div class="confidence-gauge-fill" id="confidence-gauge-fill" style="width:0%"></div>
+              </div>
+              <span class="confidence-gauge-label" id="confidence-gauge-label"></span>
+            </div>
+
+            <!-- Report narrative summary (from validator) -->
+            <div id="report-summary-box" class="report-summary-box" hidden>
+              <div class="report-summary-title">Pipeline Summary</div>
+              <pre id="report-summary-text" class="report-summary-pre"></pre>
+            </div>
+
+            <!-- Low-confidence items -->
+            <div id="low-confidence-items" class="low-confidence-section" hidden>
+              <h4>⚠ Low Confidence Items — Review Required</h4>
               <div id="low-confidence-list" class="items-list"></div>
             </div>
           </div>
+
+          <!-- ── Converted Files ─────────────────────────────────────── -->
           <div class="converted-files">
             <h3>Converted Files</h3>
+
+            <!-- Filter controls (injected by JS) -->
+            <div id="file-filter-controls" style="margin-bottom:1rem;"></div>
+
+            <!-- Project structure tree (injected by JS) -->
+            <div id="project-structure-summary"></div>
+
+            <!-- File type breakdown (injected by JS) -->
+            <div id="file-type-breakdown"></div>
+
+            <!-- File list -->
             <div id="files-list" class="files-list"></div>
           </div>
+
+          <!-- ── Dependency Graph ────────────────────────────────────── -->
+          <div class="dependency-visualization">
+            <h3>Dependency Relationships <span class="badge-beta">beta</span></h3>
+            <div id="dependency-graph" class="dep-graph-placeholder">
+              <em>Dependency graph visualization coming soon.</em>
+            </div>
+          </div>
         </div>
+
+        <!-- ── Download Actions (5.4 + 5.5) ─────────────────────────── -->
         <div class="results-actions">
-          <button id="download-output-btn" class="btn btn-primary">Download Output ZIP</button>
-          <button id="download-report-btn" class="btn btn-secondary">Download Report JSON</button>
-          <button id="new-job-btn" class="btn btn-secondary">New Job</button>
+          <button id="download-output-btn" class="btn btn-primary" type="button">
+            ⬇ Download Output ZIP
+          </button>
+          <button id="download-report-btn" class="btn btn-secondary" type="button">
+            ⬇ Download Report JSON
+          </button>
+          <button id="new-job-btn" class="btn btn-secondary" type="button">New Job</button>
         </div>
       </section>
-      <div id="file-viewer" class="file-viewer" style="display:none;">
-        <div class="file-viewer-content">
-          <div class="file-viewer-header">
-            <span id="file-viewer-title"></span>
-            <button id="close-viewer-btn" class="btn-close">&times;</button>
-          </div>
-          <pre id="file-code-content"></pre>
-        </div>
+
+    </div><!-- /content-wrap -->
+  </main>
+
+  <!-- ── File Viewer Modal ──────────────────────────────────────────────── -->
+  <div id="file-viewer" class="file-viewer" style="display:none" role="dialog" aria-modal="true">
+    <div class="file-viewer-content">
+      <div class="file-viewer-header">
+        <span id="file-viewer-title"></span>
+        <button id="close-viewer-btn" class="btn-close" type="button" aria-label="Close">✕</button>
       </div>
-    </div>
-    <div class="footer">
-      <p>&copy; 2026 Selenium to Playwright Migration UI</p>
+      <pre id="file-code-content" class="file-code-pre"></pre>
     </div>
   </div>
+
+  <!-- ── Footer ────────────────────────────────────────────────────────── -->
+  <footer class="site-footer">
+    <p>© 2026 Selenium → Playwright Migration</p>
+  </footer>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
   <script src="app.js"></script>
 </body>
 </html>

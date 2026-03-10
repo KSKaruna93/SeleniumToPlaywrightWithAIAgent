@@ -1,0 +1,46 @@
+{
+  "description": "Complex project with utilities, configs, and multiple modules",
+  "repoStructure": {
+    "tests": {
+      "LoginTest.java": "// Selenium test code for login",
+      "SignupTest.java": "// Selenium test code for signup"
+    },
+    "pages": {
+      "LoginPage.java": "// Page object for login page",
+      "SignupPage.java": "// Page object for signup page"
+    },
+    "utils": {
+      "TestUtils.java": "// Utility functions for tests"
+    },
+    "config": {
+      "testng.xml": "<suite>...</suite>",
+      "pom.xml": "<project>...</project>"
+    },
+    "modules": {
+      "auth": {
+        "LoginTest.java": "// Auth module test",
+        "AuthUtils.java": "// Auth utilities"
+      },
+      "profile": {
+        "ProfileTest.java": "// Profile module test",
+        "ProfilePage.java": "// Profile page object"
+      }
+    }
+  },
+  "expected": {
+    "fileTypes": { "test": 4, "utility": 4, "config": 2 },
+    "structureSummary": [
+      "tests/LoginTest.java",
+      "tests/SignupTest.java",
+      "pages/LoginPage.java",
+      "pages/SignupPage.java",
+      "utils/TestUtils.java",
+      "config/testng.xml",
+      "config/pom.xml",
+      "modules/auth/LoginTest.java",
+      "modules/auth/AuthUtils.java",
+      "modules/profile/ProfileTest.java",
+      "modules/profile/ProfilePage.java"
+    ]
+  }
+}

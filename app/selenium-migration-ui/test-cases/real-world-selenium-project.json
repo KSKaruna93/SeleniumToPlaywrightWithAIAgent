@@ -1,0 +1,42 @@
+{
+  "description": "Real-world Selenium project (sample)",
+  "repoStructure": {
+    "src": {
+      "test": {
+        "java": {
+          "com": {
+            "example": {
+              "LoginTest.java": "// Real Selenium login test",
+              "CheckoutTest.java": "// Real Selenium checkout test"
+            }
+          }
+        }
+      },
+      "main": {
+        "java": {
+          "com": {
+            "example": {
+              "App.java": "// Main app code",
+              "LoginPage.java": "// Page object",
+              "CheckoutPage.java": "// Page object"
+            }
+          }
+        }
+      }
+    },
+    "pom.xml": "<project>...</project>",
+    "README.md": "# Example Selenium Project"
+  },
+  "expected": {
+    "fileTypes": { "test": 2, "utility": 2, "config": 1 },
+    "structureSummary": [
+      "src/test/java/com/example/LoginTest.java",
+      "src/test/java/com/example/CheckoutTest.java",
+      "src/main/java/com/example/App.java",
+      "src/main/java/com/example/LoginPage.java",
+      "src/main/java/com/example/CheckoutPage.java",
+      "pom.xml",
+      "README.md"
+    ]
+  }
+}

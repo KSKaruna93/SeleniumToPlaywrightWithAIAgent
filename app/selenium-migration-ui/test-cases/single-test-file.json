@@ -1,0 +1,12 @@
+{
+  "description": "Single test file only",
+  "repoStructure": {
+    "tests": {
+      "LoginTest.java": "// Selenium test code for login"
+    }
+  },
+  "expected": {
+    "fileTypes": { "test": 1, "utility": 0, "config": 0 },
+    "structureSummary": ["tests/LoginTest.java"]
+  }
+}

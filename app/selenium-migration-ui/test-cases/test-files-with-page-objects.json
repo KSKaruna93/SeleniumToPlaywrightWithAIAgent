@@ -1,0 +1,22 @@
+{
+  "description": "Test files with page objects",
+  "repoStructure": {
+    "tests": {
+      "LoginTest.java": "// Selenium test code for login",
+      "SignupTest.java": "// Selenium test code for signup"
+    },
+    "pages": {
+      "LoginPage.java": "// Page object for login page",
+      "SignupPage.java": "// Page object for signup page"
+    }
+  },
+  "expected": {
+    "fileTypes": { "test": 2, "utility": 2, "config": 0 },
+    "structureSummary": [
+      "tests/LoginTest.java",
+      "tests/SignupTest.java",
+      "pages/LoginPage.java",
+      "pages/SignupPage.java"
+    ]
+  }
+}

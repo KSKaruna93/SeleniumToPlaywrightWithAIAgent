@@ -3,7 +3,6 @@ import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
-// FIX: Explicitly resolve .env from repo root (5 levels up from agent src/)
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const envPath = resolve(__dirname, '../../../../../.env');
@@ -19,7 +18,28 @@ import type { AgentCapability } from '@agentic-marketplace/registry';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-// State machine for migration pipeline
+// ── Local confidence-report types (mirrors exports from selenium-output-validator)
+// Defined here to avoid a cross-package type dependency in the orchestrator.
+interface ConfidenceReportItem {
+  file:           string;
+  confidence:     number;
+  issue:          string;
+  lineDetails?:   Array<{ line: number; pattern: string }>;
+  recommendation: string;
+}
+
+interface ConfidenceReport {
+  totalFiles:          number;
+  highConfidenceFiles: number;
+  lowConfidenceFiles:  number;
+  lowConfidenceItems:  ConfidenceReportItem[];
+  overallConfidence:   number;
+  validationDate:      string;
+  summary?:            string;
+  perFileDetails?:     any[];
+}
+
+// ─── State Machine ────────────────────────────────────────────────────────────
 type MigrationState = 'idle' | 'scanning' | 'converting' | 'validating' | 'complete' | 'escalated' | 'error';
 
 interface MigrationJob {
@@ -38,6 +58,9 @@ interface MigrationJob {
 }
 
 export class SeleniumMigrationOrchestrator extends Agent {
+  /** Adjustable parallel processing limit passed to converter (default: 8) */
+  private conversionParallelLimit: number = parseInt(process.env.CONVERSION_PARALLEL_LIMIT || '8', 10);
+
   private llmGatewayClient: Client | null = null;
   private observabilityClient: Client | null = null;
   private rateLimiterClient: Client | null = null;
@@ -49,6 +72,8 @@ export class SeleniumMigrationOrchestrator extends Agent {
     console.log('[Orchestrator:constructor] this.bus:', this.bus);
   }
 
+  // ─── Capabilities ──────────────────────────────────────────────────────────
+
   getCapabilities(): AgentCapability[] {
     return [
       {
@@ -58,21 +83,19 @@ export class SeleniumMigrationOrchestrator extends Agent {
           type: 'object',
           properties: {
             repoUrl: { type: 'string', description: 'GitHub repository URL' },
-            jobId: { type: 'string', description: 'Unique job identifier' }
+            jobId:  { type: 'string', description: 'Unique job identifier' },
           },
-          required: ['repoUrl', 'jobId']
-        }
+          required: ['repoUrl', 'jobId'],
+        },
       },
       {
         name: 'state-management',
         description: 'Manage migration pipeline state machine',
         inputSchema: {
           type: 'object',
-          properties: {
-            jobId: { type: 'string', description: 'Job identifier' }
-          },
-          required: ['jobId']
-        }
+          properties: { jobId: { type: 'string', description: 'Job identifier' } },
+          required: ['jobId'],
+        },
       },
       {
         name: 'human-escalation',
@@ -80,12 +103,12 @@ export class SeleniumMigrationOrchestrator extends Agent {
         inputSchema: {
           type: 'object',
           properties: {
-            jobId: { type: 'string', description: 'Job identifier' },
-            reason: { type: 'string', description: 'Reason for escalation' }
+            jobId:  { type: 'string', description: 'Job identifier' },
+            reason: { type: 'string', description: 'Reason for escalation' },
           },
-          required: ['jobId', 'reason']
-        }
-      }
+          required: ['jobId', 'reason'],
+        },
+      },
     ];
   }
 
@@ -97,6 +120,8 @@ export class SeleniumMigrationOrchestrator extends Agent {
     return 'Orchestrator agent that coordinates Selenium to Playwright migration workflows with state management and human escalation';
   }
 
+  // ─── Lifecycle ────────────────────────────────────────────────────────────
+
   async start(): Promise<void> {
     await super.start();
     await this.connectMCP();
@@ -105,23 +130,16 @@ export class SeleniumMigrationOrchestrator extends Agent {
 
   private logMCPConnections(): void {
     console.log('[Orchestrator MCP Connections]');
-    console.log('llmGatewayClient:', this.llmGatewayClient ? 'connected' : 'NOT connected');
-    console.log('observabilityClient:', this.observabilityClient ? 'connected' : 'NOT connected');
-    console.log('rateLimiterClient:', this.rateLimiterClient ? 'connected' : 'NOT connected');
+    console.log('llmGatewayClient    :', this.llmGatewayClient    ? 'connected' : 'NOT connected');
+    console.log('observabilityClient :', this.observabilityClient ? 'connected' : 'NOT connected');
+    console.log('rateLimiterClient   :', this.rateLimiterClient   ? 'connected' : 'NOT connected');
   }
 
   private async connectMCP(): Promise<void> {
+    // llm-gateway
     const llmGatewayPath = join(__dirname, '../../../mcp-servers/llm-gateway/dist/index.js');
-    const llmGatewayTransport = new StdioClientTransport({
-      command: 'node',
-      args: [llmGatewayPath],
-    });
-
-    this.llmGatewayClient = new Client(
-      { name: 'orchestrator-llm-client', version: '1.0.0' },
-      { capabilities: {} }
-    );
-
+    const llmGatewayTransport = new StdioClientTransport({ command: 'node', args: [llmGatewayPath] });
+    this.llmGatewayClient = new Client({ name: 'orchestrator-llm-client', version: '1.0.0' }, { capabilities: {} });
     try {
       await this.llmGatewayClient.connect(llmGatewayTransport);
       console.log('✓ orchestrator connected to llm-gateway MCP');
@@ -129,42 +147,30 @@ export class SeleniumMigrationOrchestrator extends Agent {
       console.warn('⚠ Could not connect to llm-gateway MCP:', error);
     }
 
+    // observability-logger
     try {
       const observabilityPath = join(__dirname, '../../../mcp-servers/observability-logger/dist/index.js');
-      const observabilityTransport = new StdioClientTransport({
-        command: 'node',
-        args: [observabilityPath],
-      });
-
-      this.observabilityClient = new Client(
-        { name: 'orchestrator-observability-client', version: '1.0.0' },
-        { capabilities: {} }
-      );
-
+      const observabilityTransport = new StdioClientTransport({ command: 'node', args: [observabilityPath] });
+      this.observabilityClient = new Client({ name: 'orchestrator-observability-client', version: '1.0.0' }, { capabilities: {} });
       await this.observabilityClient.connect(observabilityTransport);
       console.log('✓ orchestrator connected to observability-logger MCP');
     } catch (error) {
       console.warn('⚠ observability-logger MCP not available:', error);
     }
 
+    // rate-limiter
     try {
       const rateLimiterPath = join(__dirname, '../../../mcp-servers/rate-limiter/dist/index.js');
-      const rateLimiterTransport = new StdioClientTransport({
-        command: 'node',
-        args: [rateLimiterPath],
-      });
-
-      this.rateLimiterClient = new Client(
-        { name: 'orchestrator-rate-limiter-client', version: '1.0.0' },
-        { capabilities: {} }
-      );
-
+      const rateLimiterTransport = new StdioClientTransport({ command: 'node', args: [rateLimiterPath] });
+      this.rateLimiterClient = new Client({ name: 'orchestrator-rate-limiter-client', version: '1.0.0' }, { capabilities: {} });
       await this.rateLimiterClient.connect(rateLimiterTransport);
       console.log('✓ orchestrator connected to rate-limiter MCP');
     } catch (error) {
       console.warn('⚠ rate-limiter MCP not available:', error);
     }
   }
+
+  // ─── Helpers ──────────────────────────────────────────────────────────────
 
   private async checkRateLimit(jobId: string, operation: string): Promise<void> {
     if (!this.rateLimiterClient) return;
@@ -183,62 +189,114 @@ export class SeleniumMigrationOrchestrator extends Agent {
       p,
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error(`Timeout after ${ms}ms: ${label}`)), ms)
-      )
+      ),
     ]);
   }
 
-  private async logEvent(jobId: string, eventType: string, data: any): Promise<void> {
-    if (!this.observabilityClient) {
-      console.log(`[observability] logEvent called for jobId: ${jobId}, eventType: ${eventType}`);
-      return;
-    }
-    try {
-      console.log(`[observability] logEvent called for jobId: ${jobId}, eventType: ${eventType}`);
-      await this.observabilityClient.callTool({
-        name: 'record_event',
-        arguments: {
-          jobId,
-          eventType,
-          agent: 'selenium-migration-orchestrator',
-          timestamp: new Date().toISOString(),
-          data: JSON.stringify(data),
-        },
+  /**
+   * Publish a task to an agent and wait for it to publish its result back on
+   * a dedicated response subject — bypassing the SDK sendMessage request/reply
+   * which has a short hardcoded timeout unsuitable for long-running pipeline steps.
+   *
+   * Convention (must match agent implementations):
+   *   publish to : agent.<agentName>
+   *   listen on  : result.<agentName>.<jobId>
+   */
+  private busRequest(
+    agentName: string,
+    message: { task: string; payload: any },
+    timeoutMs: number
+  ): Promise<any> {
+    const resultSubject = `result.${agentName}.${message.payload.jobId}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        sub.unsubscribe();
+        reject(new Error(`Timeout after ${timeoutMs}ms: ${agentName}`));
+      }, timeoutMs);
+
+      let sub: ReturnType<typeof this.bus.subscribe>;
+      sub = this.bus.subscribe(resultSubject, (data: any) => {
+        clearTimeout(timer);
+        sub.unsubscribe();
+        resolve(data);
       });
-    } catch (error: any) {
-      const msg = typeof error?.message === 'string' ? error.message : String(error);
-      if (msg.includes('Tool not found')) {
-        console.log(`[observability-fallback:${eventType}]`, data, '| reason:', msg);
-        return;
-      }
-      console.warn('Failed to log event:', error);
-    }
+
+      this.bus.publish(`agent.${agentName}`, {
+        from: this.name,
+        to: agentName,
+        ...message,
+        replyTo: resultSubject,   // agents read this and publish their result here
+      }).catch((err: any) => {
+        clearTimeout(timer);
+        sub.unsubscribe();
+        reject(err);
+      });
+    });
   }
+
+  private logEvent(jobId: string, eventType: string, data: any): void {
+    // Fire-and-forget — observability must never block the migration pipeline.
+    console.log(`[observability] logEvent | jobId: ${jobId} | eventType: ${eventType}`);
+    if (!this.observabilityClient) return;
+    this.observabilityClient.callTool({
+      name: 'record_event',
+      arguments: {
+        jobId,
+        eventType,
+        agent: 'selenium-migration-orchestrator',
+        timestamp: new Date().toISOString(),
+        data: JSON.stringify(data),
+      },
+    }).catch((error: any) => {
+      const msg = typeof error?.message === 'string' ? error.message : String(error);
+      if (!msg.includes('Tool not found')) {
+        console.warn(`[orchestrator] logEvent failed (${eventType}):`, msg);
+      }
+    });
+  }
+
+  // ─── Message Handler ──────────────────────────────────────────────────────
 
   async handle(message: AgentMessage): Promise<any> {
     console.log(`[orchestrator] Received task: ${message.task}`);
 
-    if (message.task === 'migrate') {
-      const { repoUrl, jobId } = message.payload ?? {};
-      if (!repoUrl || !jobId) return { success: false, error: 'Missing required payload: repoUrl and jobId' };
-      return await this.startMigration(repoUrl, jobId);
+    switch (message.task) {
+      case 'migrate': {
+        const { repoUrl, jobId } = message.payload ?? {};
+        if (!repoUrl || !jobId) return { success: false, error: 'Missing required payload: repoUrl and jobId' };
+        return this.startMigration(repoUrl, jobId);
+      }
+      case 'get-status': {
+        const { jobId } = message.payload ?? {};
+        if (!jobId) return { success: false, error: 'Missing required payload: jobId' };
+        return this.getJobStatus(jobId);
+      }
+      case 'escalate': {
+        const { jobId, reason } = message.payload ?? {};
+        if (!jobId || !reason) return { success: false, error: 'Missing required payload: jobId and reason' };
+        return this.escalateJob(jobId, reason);
+      }
+      default:
+        return { success: false, error: `Unknown task: ${message.task}` };
     }
-
-    if (message.task === 'get-status') {
-      const { jobId } = message.payload ?? {};
-      if (!jobId) return { success: false, error: 'Missing required payload: jobId' };
-      return await this.getJobStatus(jobId);
-    }
-
-    if (message.task === 'escalate') {
-      const { jobId, reason } = message.payload ?? {};
-      if (!jobId || !reason) return { success: false, error: 'Missing required payload: jobId and reason' };
-      return await this.escalateJob(jobId, reason);
-    }
-
-    return { success: false, error: `Unknown task: ${message.task}` };
   }
 
+  // ─── Step 4.1 – Send convertedFiles to selenium-output-validator ──────────
+
   private async startMigration(repoUrl: string, jobId: string): Promise<any> {
+    // Pre-processing stub
+    try {
+      this.logEvent(jobId, 'preprocessing-started', { repoUrl });
+      const repoAnalysis = {
+        estimatedFileCount: null,
+        languageSummary: null,
+        note: 'Repo analysis agent not implemented; this is a stub.',
+      };
+      this.logEvent(jobId, 'preprocessing-complete', { repoAnalysis });
+    } catch (e: any) {
+      this.logEvent(jobId, 'preprocessing-error', { error: e?.message ?? String(e) });
+    }
+
     console.log(`[orchestrator] Starting migration for job: ${jobId}`);
 
     const job: MigrationJob = {
@@ -248,128 +306,199 @@ export class SeleniumMigrationOrchestrator extends Agent {
       startTime: new Date(),
       progress: { scanned: false, converted: false, validated: false },
     };
-
     this.jobs.set(jobId, job);
 
     try {
-      await this.logEvent(jobId, 'job-started', { repoUrl });
+      this.logEvent(jobId, 'job-started', { repoUrl });
 
-      // Step 1: Scan repository
-      // FIX: Increased from 120s to 300s — parallel LLM calls still take time for large repos
+      // ── Step 1: Scan ────────────────────────────────────────────────────
       job.state = 'scanning';
       job.currentAgent = 'selenium-repo-scanner';
-      await this.logEvent(jobId, 'scanning-started', {});
+      await this.publishStateChange(jobId, 'scanning', {
+        currentAgent: 'selenium-repo-scanner',
+        progress: { scanned: false, converted: false, validated: false },
+      });
+      this.logEvent(jobId, 'scanning-started', {});
       await this.checkRateLimit(jobId, 'scan');
 
-      console.log('Sending message to selenium-repo-scanner...');
-      const scanResult = await this.withTimeout(
-        this.sendMessage('selenium-repo-scanner', {
-          task: 'scan',
-          payload: { repoUrl, jobId },
-        }),
-        300000, // FIX: 5 minutes — scanning + parallel LLM analysis can be slow
-        'scan (selenium-repo-scanner)'
+      console.log('[orchestrator] Sending message to selenium-repo-scanner...');
+      const scanTimeoutMs = parseInt(process.env.SCAN_TIMEOUT_MS || '600000', 10);
+      const scanResult = await this.busRequest(
+        'selenium-repo-scanner',
+        { task: 'scan', payload: { repoUrl, jobId } },
+        scanTimeoutMs
       );
 
       if (!scanResult?.success) {
-        throw new Error(`Scanning failed: ${scanResult?.error || 'Unknown error'}`);
+        throw new Error(`Scanning failed: ${scanResult?.error ?? 'Unknown error'}`);
       }
 
       job.progress.scanned = true;
-      await this.logEvent(jobId, 'scanning-complete', { manifest: scanResult.data });
+      this.logEvent(jobId, 'scanning-complete', { manifest: scanResult.data });
 
-      let manifest = scanResult.data;
+      const manifest = scanResult.data;
       if (!manifest || !Array.isArray(manifest.testFiles)) {
-        throw new Error('Conversion failed: manifest.testFiles is missing or not an array');
+        throw new Error('Scanning failed: manifest.testFiles is missing or not an array');
       }
 
-      // Step 2: Convert code
+      // ── Step 2: Convert ─────────────────────────────────────────────────
       job.state = 'converting';
       job.currentAgent = 'selenium-playwright-converter';
-      await this.logEvent(jobId, 'conversion-started', {});
+      await this.publishStateChange(jobId, 'converting', {
+        currentAgent: 'selenium-playwright-converter',
+        progress: { scanned: true, converted: false, validated: false },
+      });
+      this.logEvent(jobId, 'conversion-started', {});
       await this.checkRateLimit(jobId, 'convert');
 
-      const conversionResult = await this.withTimeout(
-        this.sendMessage('selenium-playwright-converter', {
-          task: 'convert',
-          payload: { manifest, jobId },
-        }),
-        300000, // FIX: 5 minutes for conversion too
-        'convert (selenium-playwright-converter)'
+      const convertTimeoutMs = parseInt(process.env.CONVERT_TIMEOUT_MS || '900000', 10);
+      const conversionResult = await this.busRequest(
+        'selenium-playwright-converter',
+        { task: 'convert', payload: { manifest, jobId, parallelLimit: this.conversionParallelLimit } },
+        convertTimeoutMs
       );
 
       if (!conversionResult?.success) {
-        throw new Error(`Conversion failed: ${conversionResult?.error || 'Unknown error'}`);
+        throw new Error(`Conversion failed: ${conversionResult?.error ?? 'Unknown error'}`);
       }
 
       job.progress.converted = true;
-      await this.logEvent(jobId, 'conversion-complete', {});
-      
-      console.log(`[orchestrator] DEBUG: conversionResult.data:`, {
-        convertedFilesCount: conversionResult.data?.convertedFiles?.length,
-        summary: conversionResult.data?.summary,
+      this.logEvent(jobId, 'conversion-complete', {});
+      // Broadcast conversion-complete so the UI updates immediately before
+      // the next busRequest (validation) blocks the event loop.
+      await this.publishStateChange(jobId, 'converting', {
+        progress: { scanned: true, converted: true, validated: false },
+        conversionComplete: true,
       });
-      console.log(`[orchestrator] DEBUG: convertedFiles paths:`, 
-        conversionResult.data?.convertedFiles?.map((f: any) => ({ newPath: f.newPath, isScaffold: f.isScaffold })) || []);
 
-      // Step 3: Validate output
+      // Guard: ensure convertedFiles is a non-empty array before proceeding
+      const convertedFiles: any[] = conversionResult.data?.convertedFiles ?? [];
+      if (!Array.isArray(convertedFiles) || convertedFiles.length === 0) {
+        throw new Error('Conversion produced no output files — aborting validation step');
+      }
+
+      console.log(`[orchestrator] Conversion produced ${convertedFiles.length} files.`);
+      console.log(
+        `[orchestrator] File paths:`,
+        convertedFiles.map((f: any) => ({ newPath: f.newPath, isScaffold: f.isScaffold }))
+      );
+
+      // ── Step 3: Validate (4.1 → 4.5) ────────────────────────────────────
       job.state = 'validating';
       job.currentAgent = 'selenium-output-validator';
-      await this.logEvent(jobId, 'validation-started', {});
+      await this.publishStateChange(jobId, 'validating', {
+        currentAgent: 'selenium-output-validator',
+        progress: { scanned: true, converted: true, validated: false },
+      });
+      this.logEvent(jobId, 'validation-started', { fileCount: convertedFiles.length });
       await this.checkRateLimit(jobId, 'validate');
 
-      const validationResult = await this.withTimeout(
-        this.sendMessage('selenium-output-validator', {
-          task: 'validate',
-          payload: {
-            convertedFiles: conversionResult.data?.convertedFiles,
-            jobId,
-          },
-        }),
-        300000, // 3 minutes for validation
-        'validate (selenium-output-validator)'
+      // 4.1 — Orchestrator sends convertedFiles to selenium-output-validator
+      const validateTimeoutMs = parseInt(process.env.VALIDATE_TIMEOUT_MS || '600000', 10);
+      const validationResult = await this.busRequest(
+        'selenium-output-validator',
+        { task: 'validate', payload: { convertedFiles, jobId } },
+        validateTimeoutMs
       );
 
       if (!validationResult?.success) {
-        throw new Error(`Validation failed: ${validationResult?.error || 'Unknown error'}`);
+        throw new Error(`Validation failed: ${validationResult?.error ?? 'Unknown error'}`);
       }
 
       job.progress.validated = true;
-      await this.logEvent(jobId, 'validation-complete', { report: validationResult.data });
 
-      if (validationResult.data?.lowConfidenceItems?.length > 0) {
+      // 4.5 — Receive validation result from Validator
+      const confidenceReport = validationResult.data as ConfidenceReport;
+      this.logEvent(jobId, 'validation-complete', {
+        overallConfidence: confidenceReport.overallConfidence,
+        totalFiles: confidenceReport.totalFiles,
+        lowConfidenceCount: confidenceReport.lowConfidenceFiles,
+        escalatedItems: confidenceReport.lowConfidenceItems?.length ?? 0,
+      });
+
+      // 4.3/4.4 — Check for low-confidence items and escalate if needed
+      const lowConfidenceItems = confidenceReport.lowConfidenceItems ?? [];
+      if (lowConfidenceItems.length > 0) {
         job.state = 'escalated';
-        await this.logEvent(jobId, 'escalation-required', {
-          count: validationResult.data.lowConfidenceItems.length,
+        console.warn(
+          `[orchestrator] ${lowConfidenceItems.length} low-confidence file(s) require human review.`
+        );
+        this.logEvent(jobId, 'escalation-required', {
+          count: lowConfidenceItems.length,
+          items: lowConfidenceItems.map((i: ConfidenceReportItem) => ({
+            file: i.file,
+            confidence: i.confidence,
+            issue: i.issue,
+          })),
         });
-        return {
+
+        const escalatedResult = {
           success: true,
           jobId,
-          state: 'escalated',
-          message: 'Migration complete but requires human review for low-confidence items',
-          results: { ...conversionResult.data, confidenceReport: validationResult.data },
+          state: 'escalated' as const,
+          message: `Migration complete but ${lowConfidenceItems.length} file(s) require human review`,
+          results: {
+            ...conversionResult.data,
+            confidenceReport,
+          },
         };
+        await this.publishMigrationResult(jobId, escalatedResult);
+        return escalatedResult;
       }
 
+      // All files high-confidence — complete
       job.state = 'complete';
-      job.results = { ...conversionResult.data, confidenceReport: validationResult.data };
-      await this.logEvent(jobId, 'job-complete', {});
+      job.results = { ...conversionResult.data, confidenceReport };
+      this.logEvent(jobId, 'job-complete', { overallConfidence: confidenceReport.overallConfidence });
 
-      return {
+      const completeResult = {
         success: true,
         jobId,
-        state: 'complete',
+        state: 'complete' as const,
         message: 'Migration completed successfully',
         results: job.results,
       };
+      await this.publishMigrationResult(jobId, completeResult);
+      return completeResult;
+
     } catch (error: any) {
       job.state = 'error';
-      job.error = error?.message || String(error);
-      await this.logEvent(jobId, 'job-error', { error: job.error });
-
-      return { success: false, jobId, state: 'error', error: job.error };
+      job.error = error?.message ?? String(error);
+      this.logEvent(jobId, 'job-error', { error: job.error });
+      const errorResult = { success: false, jobId, state: 'error' as const, error: job.error };
+      await this.publishMigrationResult(jobId, errorResult);
+      return errorResult;
     }
   }
+
+  // ─── Publish State Change (in-flight progress broadcasts) ──────────────────
+  // server.ts subscribes to migration.state and updates jobStore in real time,
+  // so /api/status can return the correct stage without a NATS round-trip.
+
+  private async publishStateChange(
+    jobId: string,
+    state: MigrationState,
+    extra: Record<string, any> = {}
+  ): Promise<void> {
+    try {
+      await this.bus.publish('migration.state', { jobId, state, ...extra });
+    } catch (err: any) {
+      console.warn('[orchestrator] Failed to publish state change:', err?.message);
+    }
+  }
+
+  // ─── Publish Result ───────────────────────────────────────────────────────
+
+  private async publishMigrationResult(jobId: string, result: any): Promise<void> {
+    try {
+      await this.bus.publish('migration.results', { jobId, ...result });
+      console.log(`[orchestrator] Published migration result for ${jobId} to migration.results`);
+    } catch (err: any) {
+      console.warn('[orchestrator] Failed to publish migration result:', err?.message ?? err);
+    }
+  }
+
+  // ─── Status & Escalation ──────────────────────────────────────────────────
 
   private async getJobStatus(jobId: string): Promise<any> {
     const job = this.jobs.get(jobId);
@@ -389,7 +518,7 @@ export class SeleniumMigrationOrchestrator extends Agent {
     const job = this.jobs.get(jobId);
     if (!job) return { success: false, error: `Job not found: ${jobId}` };
     job.state = 'escalated';
-    await this.logEvent(jobId, 'manual-escalation', { reason });
+    this.logEvent(jobId, 'manual-escalation', { reason });
     return { success: true, jobId, message: 'Job escalated for manual review', reason };
   }
 }

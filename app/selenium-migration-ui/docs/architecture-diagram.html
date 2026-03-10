@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Selenium Migration UI – Architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #090d14;
+    --grid: rgba(0,200,255,0.04);
+    --blue: #00c8ff;
+    --teal: #00ffd2;
+    --orange: #ff8c42;
+    --purple: #a78bfa;
+    --red: #ff4d6d;
+    --green: #39ff14;
+    --dim: #1a2233;
+    --border: rgba(0,200,255,0.18);
+    --text: #c8e6f5;
+    --muted: #5a7a99;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    font-family: 'Rajdhani', sans-serif;
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  /* Blueprint grid bg */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  header {
+    position: relative;
+    z-index: 10;
+    padding: 32px 40px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .logo-mark {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: var(--blue);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+  h1 {
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  h1 span { color: var(--blue); }
+  .badge {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    padding: 3px 10px;
+    border: 1px solid var(--teal);
+    color: var(--teal);
+    letter-spacing: 2px;
+    border-radius: 2px;
+  }
+
+  main {
+    position: relative;
+    z-index: 5;
+    padding: 36px 32px 48px;
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+
+  /* ---- DIAGRAM SVG CONTAINER ---- */
+  .diagram-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 900px;
+  }
+
+  /* ---- LEGEND ---- */
+  .legend {
+    display: flex;
+    gap: 28px;
+    margin-top: 28px;
+    flex-wrap: wrap;
+    padding: 16px 24px;
+    border: 1px solid var(--border);
+    background: rgba(0,200,255,0.03);
+    border-radius: 4px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: var(--text);
+  }
+  .legend-dot {
+    width: 14px; height: 14px; border-radius: 2px;
+    border: 2px solid;
+    flex-shrink: 0;
+  }
+
+  /* ---- PHASE FLOW ---- */
+  .phases {
+    margin-top: 32px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .phase {
+    padding: 16px 14px;
+    border-right: 1px solid var(--border);
+    position: relative;
+    background: rgba(0,200,255,0.02);
+    transition: background 0.2s;
+  }
+  .phase:last-child { border-right: none; }
+  .phase:hover { background: rgba(0,200,255,0.06); }
+  .phase-num {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+  }
+  .phase-title {
+    font-size: 15px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+  }
+  .phase-desc {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    font-family: 'Space Mono', monospace;
+  }
+  .phase-arrow {
+    position: absolute;
+    right: -10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 18px;
+    color: var(--blue);
+    z-index: 2;
+    display: none;
+  }
+  .phase:not(:last-child) .phase-arrow { display: block; }
+
+  /* ---- NOTES ---- */
+  .notes {
+    margin-top: 24px;
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .note {
+    flex: 1;
+    min-width: 220px;
+    border: 1px solid var(--border);
+    background: rgba(10,18,32,0.8);
+    border-radius: 4px;
+    padding: 14px 18px;
+  }
+  .note-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--orange);
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+  }
+  .note-text {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  /* SVG animations */
+  @keyframes dash {
+    to { stroke-dashoffset: -20; }
+  }
+  .flow-line {
+    stroke-dasharray: 6 4;
+    animation: dash 1.4s linear infinite;
+  }
+  @keyframes pulse-glow {
+    0%, 100% { filter: drop-shadow(0 0 3px currentColor); }
+    50% { filter: drop-shadow(0 0 10px currentColor); }
+  }
+  .pulse-node { animation: pulse-glow 2.6s ease-in-out infinite; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .fade-in { animation: fadeUp 0.5s ease both; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo-mark">System Architecture v1.0</div>
+    <h1>Selenium → <span>Playwright</span> Migration UI</h1>
+  </div>
+  <div class="badge">NATS · MCP · LLM</div>
+</header>
+
+<main>
+  <div class="diagram-wrap">
+    <svg viewBox="0 0 1100 700" xmlns="http://www.w3.org/2000/svg" style="font-family:'Rajdhani',sans-serif;">
+      <defs>
+        <!-- Glow filters -->
+        <filter id="glow-blue"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="glow-orange"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="glow-teal"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+
+        <!-- Arrow markers -->
+        <marker id="arr-blue" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#00c8ff"/>
+        </marker>
+        <marker id="arr-teal" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#00ffd2"/>
+        </marker>
+        <marker id="arr-orange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#ff8c42"/>
+        </marker>
+        <marker id="arr-muted" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#5a7a99"/>
+        </marker>
+
+        <!-- Lane backgrounds -->
+        <linearGradient id="lane-ui" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#001f3f" stop-opacity="0.7"/>
+          <stop offset="100%" stop-color="#001f3f" stop-opacity="0.3"/>
+        </linearGradient>
+        <linearGradient id="lane-agent" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#003322" stop-opacity="0.7"/>
+          <stop offset="100%" stop-color="#003322" stop-opacity="0.3"/>
+        </linearGradient>
+        <linearGradient id="lane-mcp" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#1a1000" stop-opacity="0.7"/>
+          <stop offset="100%" stop-color="#1a1000" stop-opacity="0.3"/>
+        </linearGradient>
+        <linearGradient id="lane-nats" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#120026" stop-opacity="0.7"/>
+          <stop offset="100%" stop-color="#120026" stop-opacity="0.3"/>
+        </linearGradient>
+      </defs>
+
+      <!-- ═══════════════════════════════════════ SWIM LANES ═══════════ -->
+      <!-- UI Layer -->
+      <rect x="10" y="10" width="1080" height="130" rx="3" fill="url(#lane-ui)" stroke="#00c8ff" stroke-width="1" stroke-opacity="0.3"/>
+      <text x="22" y="29" font-size="10" fill="#00c8ff" opacity="0.7" font-family="'Space Mono',monospace" letter-spacing="2">USER INTERFACE LAYER</text>
+
+      <!-- NATS Bus -->
+      <rect x="10" y="152" width="1080" height="56" rx="3" fill="url(#lane-nats)" stroke="#a78bfa" stroke-width="1" stroke-opacity="0.5"/>
+      <text x="22" y="170" font-size="10" fill="#a78bfa" opacity="0.8" font-family="'Space Mono',monospace" letter-spacing="2">NATS MESSAGE BUS</text>
+
+      <!-- Agents Layer -->
+      <rect x="10" y="220" width="1080" height="200" rx="3" fill="url(#lane-agent)" stroke="#00ffd2" stroke-width="1" stroke-opacity="0.3"/>
+      <text x="22" y="239" font-size="10" fill="#00ffd2" opacity="0.7" font-family="'Space Mono',monospace" letter-spacing="2">AGENT LAYER</text>
+
+      <!-- MCP Layer -->
+      <rect x="10" y="432" width="1080" height="200" rx="3" fill="url(#lane-mcp)" stroke="#ff8c42" stroke-width="1" stroke-opacity="0.3"/>
+      <text x="22" y="450" font-size="10" fill="#ff8c42" opacity="0.7" font-family="'Space Mono',monospace" letter-spacing="2">MCP SERVER LAYER</text>
+
+      <!-- ═══════════════════════════════════════ NATS BUS DETAIL ══════ -->
+      <!-- Pulsing NATS bar -->
+      <rect x="30" y="175" width="1040" height="24" rx="2" fill="#a78bfa" fill-opacity="0.08" stroke="#a78bfa" stroke-width="0.5" stroke-opacity="0.5"/>
+      <text x="540" y="191" text-anchor="middle" font-size="12" fill="#a78bfa" font-weight="700" letter-spacing="3">⬡  NATS TOPICS: agent.migration-orchestrator · agent.repo-scanner · agent.converter · agent.validator · migration.results  ⬡</text>
+      <!-- Dashed flow animation across NATS -->
+      <line x1="30" y1="187" x2="1070" y2="187" stroke="#a78bfa" stroke-width="1" stroke-dasharray="8 6" opacity="0.3" class="flow-line"/>
+
+      <!-- ═══════════════════════════════════════ UI NODES ════════════ -->
+      <!-- User -->
+      <g class="pulse-node fade-in" style="color:#00c8ff; animation-delay:0s">
+        <rect x="40" y="40" width="110" height="86" rx="4" fill="#0a1825" stroke="#00c8ff" stroke-width="1.5"/>
+        <text x="95" y="64" text-anchor="middle" font-size="28">👤</text>
+        <text x="95" y="84" text-anchor="middle" font-size="14" font-weight="700" fill="#fff" letter-spacing="1">USER</text>
+        <text x="95" y="100" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Browser</text>
+        <rect x="40" y="40" width="110" height="4" rx="2" fill="#00c8ff" fill-opacity="0.7"/>
+      </g>
+
+      <!-- UI App -->
+      <g class="fade-in" style="animation-delay:0.1s">
+        <rect x="200" y="38" width="160" height="90" rx="4" fill="#0a1825" stroke="#00c8ff" stroke-width="1.5"/>
+        <rect x="200" y="38" width="160" height="4" rx="2" fill="#00c8ff" fill-opacity="0.5"/>
+        <text x="280" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#fff" letter-spacing="1">UI</text>
+        <text x="280" y="84" text-anchor="middle" font-size="11" fill="#5a7a99" font-family="'Space Mono',monospace">app.ts</text>
+        <text x="280" y="100" text-anchor="middle" font-size="10" fill="#00c8ff" font-family="'Space Mono',monospace">Submit · Poll · Display</text>
+        <text x="280" y="114" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">React Frontend</text>
+      </g>
+
+      <!-- UI Server -->
+      <g class="fade-in" style="animation-delay:0.15s">
+        <rect x="420" y="38" width="200" height="90" rx="4" fill="#0a1825" stroke="#00c8ff" stroke-width="2"/>
+        <rect x="420" y="38" width="200" height="4" rx="2" fill="#00c8ff"/>
+        <text x="520" y="66" text-anchor="middle" font-size="13" font-weight="700" fill="#fff" letter-spacing="1">UI SERVER</text>
+        <text x="520" y="82" text-anchor="middle" font-size="11" fill="#5a7a99" font-family="'Space Mono',monospace">index.ts</text>
+        <text x="520" y="98" text-anchor="middle" font-size="10" fill="#00c8ff" font-family="'Space Mono',monospace">POST /api/migrate</text>
+        <text x="520" y="112" text-anchor="middle" font-size="10" fill="#00c8ff" font-family="'Space Mono',monospace">GET /api/status · /api/download</text>
+      </g>
+
+      <!-- Job State badge -->
+      <g class="fade-in" style="animation-delay:0.2s">
+        <rect x="680" y="50" width="130" height="64" rx="4" fill="#0a1825" stroke="#5a7a99" stroke-width="1" stroke-dasharray="4 3"/>
+        <text x="745" y="74" text-anchor="middle" font-size="11" font-weight="600" fill="#5a7a99" letter-spacing="1">JOB STATE</text>
+        <text x="745" y="91" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">In-Memory Store</text>
+        <text x="745" y="106" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">pending→done</text>
+      </g>
+
+      <!-- ═══════════════════════════════════════ AGENT NODES ══════════ -->
+      <!-- Orchestrator -->
+      <g class="pulse-node fade-in" style="color:#00ffd2; animation-delay:0.25s">
+        <rect x="160" y="255" width="200" height="130" rx="4" fill="#081a12" stroke="#00ffd2" stroke-width="2"/>
+        <rect x="160" y="255" width="200" height="5" rx="2" fill="#00ffd2"/>
+        <text x="260" y="282" text-anchor="middle" font-size="11" fill="#00ffd2" font-family="'Space Mono',monospace" letter-spacing="2">ORCHESTRATOR</text>
+        <text x="260" y="300" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">Orchestrator Agent</text>
+        <line x1="170" y1="312" x2="350" y2="312" stroke="#00ffd2" stroke-width="0.5" opacity="0.3"/>
+        <text x="260" y="328" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Coordinates pipeline</text>
+        <text x="260" y="343" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Aggregates results</text>
+        <text x="260" y="358" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Publishes migration.results</text>
+      </g>
+
+      <!-- RepoScanner -->
+      <g class="fade-in" style="animation-delay:0.3s">
+        <rect x="430" y="248" width="175" height="116" rx="4" fill="#081a12" stroke="#00ffd2" stroke-width="1.5"/>
+        <rect x="430" y="248" width="175" height="4" rx="2" fill="#00ffd2" fill-opacity="0.6"/>
+        <text x="517" y="272" text-anchor="middle" font-size="10" fill="#00ffd2" font-family="'Space Mono',monospace" letter-spacing="2">SCANNER</text>
+        <text x="517" y="290" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">RepoScanner Agent</text>
+        <line x1="440" y1="300" x2="595" y2="300" stroke="#00ffd2" stroke-width="0.5" opacity="0.25"/>
+        <text x="517" y="316" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Fetch repo / extract</text>
+        <text x="517" y="330" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">test files</text>
+        <text x="517" y="348" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Analyze test intent</text>
+      </g>
+
+      <!-- Converter -->
+      <g class="fade-in" style="animation-delay:0.35s">
+        <rect x="670" y="248" width="175" height="116" rx="4" fill="#081a12" stroke="#00ffd2" stroke-width="1.5"/>
+        <rect x="670" y="248" width="175" height="4" rx="2" fill="#00ffd2" fill-opacity="0.6"/>
+        <text x="757" y="272" text-anchor="middle" font-size="10" fill="#00ffd2" font-family="'Space Mono',monospace" letter-spacing="2">CONVERTER</text>
+        <text x="757" y="290" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Converter Agent</text>
+        <line x1="680" y1="300" x2="835" y2="300" stroke="#00ffd2" stroke-width="0.5" opacity="0.25"/>
+        <text x="757" y="316" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">LLM-driven conversion</text>
+        <text x="757" y="330" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Selenium → Playwright</text>
+        <text x="757" y="348" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Scaffold configs</text>
+      </g>
+
+      <!-- Validator -->
+      <g class="fade-in" style="animation-delay:0.4s">
+        <rect x="910" y="248" width="175" height="116" rx="4" fill="#081a12" stroke="#00ffd2" stroke-width="1.5"/>
+        <rect x="910" y="248" width="175" height="4" rx="2" fill="#00ffd2" fill-opacity="0.6"/>
+        <text x="997" y="272" text-anchor="middle" font-size="10" fill="#00ffd2" font-family="'Space Mono',monospace" letter-spacing="2">VALIDATOR</text>
+        <text x="997" y="290" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Validator Agent</text>
+        <line x1="920" y1="300" x2="1075" y2="300" stroke="#00ffd2" stroke-width="0.5" opacity="0.25"/>
+        <text x="997" y="316" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">File correctness check</text>
+        <text x="997" y="330" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Quality + confidence</text>
+        <text x="997" y="348" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Generate reports</text>
+      </g>
+
+      <!-- ═══════════════════════════════════════ MCP NODES ════════════ -->
+      <!-- github-mcp -->
+      <g class="fade-in" style="animation-delay:0.45s">
+        <rect x="40" y="462" width="180" height="140" rx="4" fill="#130c00" stroke="#ff8c42" stroke-width="1.5"/>
+        <rect x="40" y="462" width="180" height="4" rx="2" fill="#ff8c42" fill-opacity="0.7"/>
+        <text x="130" y="490" text-anchor="middle" font-size="24">🐙</text>
+        <text x="130" y="514" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" letter-spacing="1">github-mcp</text>
+        <line x1="55" y1="524" x2="205" y2="524" stroke="#ff8c42" stroke-width="0.5" opacity="0.3"/>
+        <text x="130" y="540" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Fetch repo contents</text>
+        <text x="130" y="555" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Clone / resolve refs</text>
+        <text x="130" y="572" text-anchor="middle" font-size="10" fill="#ff8c42" font-family="'Space Mono',monospace">Used by: Scanner</text>
+        <rect x="188" y="462" width="32" height="18" rx="2" fill="#ff8c42" fill-opacity="0.15"/>
+        <text x="204" y="475" text-anchor="middle" font-size="9" fill="#ff8c42" font-family="'Space Mono',monospace">MCP</text>
+      </g>
+
+      <!-- filesystem-mcp -->
+      <g class="fade-in" style="animation-delay:0.5s">
+        <rect x="270" y="462" width="200" height="140" rx="4" fill="#130c00" stroke="#ff8c42" stroke-width="1.5"/>
+        <rect x="270" y="462" width="200" height="4" rx="2" fill="#ff8c42" fill-opacity="0.7"/>
+        <text x="370" y="490" text-anchor="middle" font-size="24">🗂</text>
+        <text x="370" y="514" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" letter-spacing="1">filesystem-mcp</text>
+        <line x1="285" y1="524" x2="455" y2="524" stroke="#ff8c42" stroke-width="0.5" opacity="0.3"/>
+        <text x="370" y="540" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Read / write files</text>
+        <text x="370" y="555" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Store converted output</text>
+        <text x="370" y="572" text-anchor="middle" font-size="10" fill="#ff8c42" font-family="'Space Mono',monospace">Used by: Scanner · Conv · Val</text>
+        <rect x="438" y="462" width="32" height="18" rx="2" fill="#ff8c42" fill-opacity="0.15"/>
+        <text x="454" y="475" text-anchor="middle" font-size="9" fill="#ff8c42" font-family="'Space Mono',monospace">MCP</text>
+      </g>
+
+      <!-- llm-gateway -->
+      <g class="pulse-node fade-in" style="color:#ff8c42; animation-delay:0.55s">
+        <rect x="530" y="462" width="220" height="140" rx="4" fill="#130c00" stroke="#ff8c42" stroke-width="2"/>
+        <rect x="530" y="462" width="220" height="5" rx="2" fill="#ff8c42"/>
+        <text x="640" y="490" text-anchor="middle" font-size="24">🧠</text>
+        <text x="640" y="514" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" letter-spacing="1">llm-gateway</text>
+        <line x1="545" y1="524" x2="735" y2="524" stroke="#ff8c42" stroke-width="0.5" opacity="0.3"/>
+        <text x="640" y="540" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">LLM inference endpoint</text>
+        <text x="640" y="555" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Prompt routing / caching</text>
+        <text x="640" y="570" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">GPT-4 / Claude models</text>
+        <text x="640" y="587" text-anchor="middle" font-size="10" fill="#ff8c42" font-family="'Space Mono',monospace">Used by: Scanner · Conv · Val</text>
+        <rect x="718" y="462" width="32" height="18" rx="2" fill="#ff8c42" fill-opacity="0.15"/>
+        <text x="734" y="475" text-anchor="middle" font-size="9" fill="#ff8c42" font-family="'Space Mono',monospace">MCP</text>
+      </g>
+
+      <!-- rate-limiter -->
+      <g class="fade-in" style="animation-delay:0.6s">
+        <rect x="810" y="462" width="180" height="140" rx="4" fill="#130c00" stroke="#ff8c42" stroke-width="1.5"/>
+        <rect x="810" y="462" width="180" height="4" rx="2" fill="#ff8c42" fill-opacity="0.7"/>
+        <text x="900" y="490" text-anchor="middle" font-size="24">⏱</text>
+        <text x="900" y="514" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" letter-spacing="1">rate-limiter</text>
+        <line x1="825" y1="524" x2="975" y2="524" stroke="#ff8c42" stroke-width="0.5" opacity="0.3"/>
+        <text x="900" y="540" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">Token bucket / quota</text>
+        <text x="900" y="555" text-anchor="middle" font-size="10" fill="#5a7a99" font-family="'Space Mono',monospace">LLM call throttling</text>
+        <text x="900" y="572" text-anchor="middle" font-size="10" fill="#ff8c42" font-family="'Space Mono',monospace">Used by: Validator</text>
+        <rect x="958" y="462" width="32" height="18" rx="2" fill="#ff8c42" fill-opacity="0.15"/>
+        <text x="974" y="475" text-anchor="middle" font-size="9" fill="#ff8c42" font-family="'Space Mono',monospace">MCP</text>
+      </g>
+
+      <!-- ═══════════════════════════════════════ EDGES ═════════════════ -->
+
+      <!-- User → UI -->
+      <path d="M150,83 L200,83" stroke="#00c8ff" stroke-width="1.5" fill="none" marker-end="url(#arr-blue)" class="flow-line"/>
+      <text x="173" y="75" text-anchor="middle" font-size="9" fill="#00c8ff" font-family="'Space Mono',monospace">GitHub URL</text>
+
+      <!-- UI → UI Server -->
+      <path d="M360,83 L420,83" stroke="#00c8ff" stroke-width="1.5" fill="none" marker-end="url(#arr-blue)" class="flow-line"/>
+      <text x="390" y="75" text-anchor="middle" font-size="9" fill="#00c8ff" font-family="'Space Mono',monospace">POST /migrate</text>
+
+      <!-- UI Server → Job State -->
+      <path d="M620,76 L680,76" stroke="#5a7a99" stroke-width="1" fill="none" marker-end="url(#arr-muted)" stroke-dasharray="4 3"/>
+      <text x="650" y="68" text-anchor="middle" font-size="9" fill="#5a7a99" font-family="'Space Mono',monospace">store job</text>
+
+      <!-- UI Server → NATS (down) -->
+      <path d="M520,128 L520,175" stroke="#a78bfa" stroke-width="1.5" fill="none" marker-end="url(#arr-teal)" class="flow-line"/>
+
+      <!-- NATS → Orchestrator -->
+      <path d="M370,187 L260,255" stroke="#a78bfa" stroke-width="1.5" fill="none" marker-end="url(#arr-teal)"/>
+      <text x="290" y="227" text-anchor="middle" font-size="9" fill="#a78bfa" font-family="'Space Mono',monospace">agent.migration-orchestrator</text>
+
+      <!-- Orchestrator → NATS (Scanner) -->
+      <path d="M517,248 Q517,215 517,208" stroke="#00ffd2" stroke-width="1.2" fill="none" marker-end="url(#arr-teal)" class="flow-line"/>
+      <text x="565" y="230" text-anchor="middle" font-size="9" fill="#00ffd2" font-family="'Space Mono',monospace">agent.repo-scanner</text>
+
+      <!-- Orchestrator → NATS (Converter) -->
+      <path d="M757,248 Q757,215 757,208" stroke="#00ffd2" stroke-width="1.2" fill="none" marker-end="url(#arr-teal)" class="flow-line"/>
+      <text x="808" y="228" text-anchor="middle" font-size="9" fill="#00ffd2" font-family="'Space Mono',monospace">agent.converter</text>
+
+      <!-- Orchestrator → NATS (Validator) -->
+      <path d="M997,248 Q997,215 997,208" stroke="#00ffd2" stroke-width="1.2" fill="none" marker-end="url(#arr-teal)" class="flow-line"/>
+      <text x="1050" y="228" text-anchor="middle" font-size="9" fill="#00ffd2" font-family="'Space Mono',monospace">agent.validator</text>
+
+      <!-- Orchestrator → NATS return (migration.results) -->
+      <path d="M260,255 Q200,230 280,208" stroke="#00ffd2" stroke-width="1.2" fill="none" marker-end="url(#arr-teal)" stroke-dasharray="5 3"/>
+      <text x="192" y="233" text-anchor="middle" font-size="9" fill="#00ffd2" font-family="'Space Mono',monospace">migration.results</text>
+
+      <!-- NATS → UI Server return -->
+      <path d="M490,175 L490,128" stroke="#a78bfa" stroke-width="1.5" fill="none" marker-end="url(#arr-teal)"/>
+
+      <!-- UI Server → UI (poll results) -->
+      <path d="M420,100 L360,100" stroke="#00c8ff" stroke-width="1.2" fill="none" marker-end="url(#arr-blue)" stroke-dasharray="4 3"/>
+      <text x="390" y="114" text-anchor="middle" font-size="9" fill="#00c8ff" font-family="'Space Mono',monospace">status / download</text>
+
+      <!-- UI → User return -->
+      <path d="M200,100 L150,100" stroke="#00c8ff" stroke-width="1.2" fill="none" marker-end="url(#arr-blue)" stroke-dasharray="4 3"/>
+      <text x="173" y="114" text-anchor="middle" font-size="9" fill="#00c8ff" font-family="'Space Mono',monospace">results</text>
+
+      <!-- Scanner → github-mcp -->
+      <path d="M480,364 Q480,420 130,462" stroke="#ff8c42" stroke-width="1.2" fill="none" marker-end="url(#arr-orange)"/>
+
+      <!-- Scanner → filesystem-mcp -->
+      <path d="M500,364 Q500,430 370,462" stroke="#ff8c42" stroke-width="1.2" fill="none" marker-end="url(#arr-orange)"/>
+
+      <!-- Scanner → llm-gateway -->
+      <path d="M560,364 Q560,420 620,462" stroke="#ff8c42" stroke-width="1.2" fill="none" marker-end="url(#arr-orange)"/>
+
+      <!-- Converter → filesystem-mcp -->
+      <path d="M730,364 Q730,420 420,462" stroke="#ff8c42" stroke-width="1.2" fill="none" marker-end="url(#arr-orange)" stroke-dasharray="5 3"/>
+
+      <!-- Converter → llm-gateway -->
+      <path d="M757,364 L640,462" stroke="#ff8c42" stroke-width="1.2" fill="none" marker-end="url(#arr-orange)"/>
+
+      <!-- Validator → filesystem-mcp -->
+      <path d="M960,364 Q850,420 450,462" stroke="#ff8c42" stroke-width="1.2" fill="none" marker-end="url(#arr-orange)" stroke-dasharray="5 3"/>
+
+      <!-- Validator → llm-gateway -->
+      <path d="M980,364 Q900,420 700,462" stroke="#ff8c42" stroke-width="1.2" fill="none" marker-end="url(#arr-orange)" stroke-dasharray="5 3"/>
+
+      <!-- Validator → rate-limiter -->
+      <path d="M1000,364 L900,462" stroke="#ff8c42" stroke-width="1.5" fill="none" marker-end="url(#arr-orange)"/>
+
+    </svg>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend">
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#00c8ff22;border-color:#00c8ff"></div>
+      UI Layer
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#a78bfa22;border-color:#a78bfa"></div>
+      NATS Message Bus
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#00ffd222;border-color:#00ffd2"></div>
+      Agents
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#ff8c4222;border-color:#ff8c42"></div>
+      MCP Servers
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#00c8ff33;border-color:#00c8ff;border-style:dashed"></div>
+      HTTP REST
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#a78bfa33;border-color:#a78bfa;border-style:dashed"></div>
+      NATS Topic
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#ff8c4233;border-color:#ff8c42;border-style:dashed"></div>
+      MCP Call
+    </div>
+  </div>
+
+  <!-- Phases -->
+  <div style="margin-top:28px">
+    <div style="font-family:'Space Mono',monospace;font-size:10px;color:#5a7a99;letter-spacing:3px;margin-bottom:12px;text-transform:uppercase;">Message Flow Phases</div>
+    <div class="phases">
+      <div class="phase">
+        <div class="phase-num">PHASE 01</div>
+        <div class="phase-title" style="color:#00c8ff">Initiation</div>
+        <div class="phase-desc">User → UI → UI Server → Orchestrator via NATS</div>
+        <div class="phase-arrow">›</div>
+      </div>
+      <div class="phase">
+        <div class="phase-num">PHASE 02</div>
+        <div class="phase-title" style="color:#00ffd2">Scanning</div>
+        <div class="phase-desc">Orchestrator → RepoScanner → GitHub, Filesystem, LLM MCPs</div>
+        <div class="phase-arrow">›</div>
+      </div>
+      <div class="phase">
+        <div class="phase-num">PHASE 03</div>
+        <div class="phase-title" style="color:#00ffd2">Conversion</div>
+        <div class="phase-desc">Orchestrator → Converter → LLM Gateway, Filesystem MCPs</div>
+        <div class="phase-arrow">›</div>
+      </div>
+      <div class="phase">
+        <div class="phase-num">PHASE 04</div>
+        <div class="phase-title" style="color:#00ffd2">Validation</div>
+        <div class="phase-desc">Orchestrator → Validator → Filesystem, LLM, Rate Limiter MCPs</div>
+        <div class="phase-arrow">›</div>
+      </div>
+      <div class="phase">
+        <div class="phase-num">PHASE 05</div>
+        <div class="phase-title" style="color:#ff8c42">Completion</div>
+        <div class="phase-desc">Orchestrator → UI Server → UI → User: Download files &amp; report</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notes -->
+  <div class="notes">
+    <div class="note">
+      <div class="note-label">⬡ ASYNC TRANSPORT</div>
+      <div class="note-text">All agent-to-agent and agent-to-MCP communication is fully asynchronous over named NATS topics. No direct RPC between agents.</div>
+    </div>
+    <div class="note">
+      <div class="note-label">⬡ JOB LIFECYCLE</div>
+      <div class="note-text">Jobs are created and tracked in-memory by the UI Server. The UI polls <code style="color:#00c8ff;font-size:12px">/api/status/:id</code> until state transitions to <code style="color:#00ffd2;font-size:12px">done</code>.</div>
+    </div>
+    <div class="note">
+      <div class="note-label">⬡ LLM GATEWAY</div>
+      <div class="note-text">The llm-gateway MCP is the most heavily used server — consumed by Scanner, Converter, and Validator agents for test analysis and code generation.</div>
+    </div>
+    <div class="note">
+      <div class="note-label">⬡ DETERMINISTIC MCPS</div>
+      <div class="note-text">MCP servers (GitHub, Filesystem, Rate Limiter) are deterministic, stateless services that provide reliable infrastructure primitives to agents.</div>
+    </div>
+  </div>
+
+  <div style="margin-top:28px;font-family:'Space Mono',monospace;font-size:10px;color:#2a3a4a;text-align:right;letter-spacing:2px;">
+    GENERATED — SELENIUM MIGRATION UI · MARCH 2026
+  </div>
+</main>
+
+</body>
+</html>
