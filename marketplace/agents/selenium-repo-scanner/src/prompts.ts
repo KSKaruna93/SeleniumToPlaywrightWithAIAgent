@@ -1,96 +1,217 @@
-/**
- * LLM Prompts for Selenium Test Analysis
- */
+// ─── Test File Analysis ──────────────────────────────────────────────────────
 
-export const ANALYZE_SELENIUM_TEST_PROMPT = `Analyze this Selenium test file and extract:
-- The number of test cases
-- The names of the test cases
-- The overall intent of the file
-Return a JSON object with keys: testCount, testNames, intent.
+export const ANALYZE_SELENIUM_TEST_PROMPT = `You are a Selenium-to-Playwright migration expert.
+Analyze this Selenium test file and extract EVERYTHING needed for a full Playwright rewrite.
 
-File content:
-`;
+Return ONLY a valid JSON object with these exact keys:
 
-export const getAnalyzeSeleninumTestPrompt = (fileContent: string): string => {
-  return ANALYZE_SELENIUM_TEST_PROMPT + fileContent;
-};
+{
+  "testCount": number,
+  "testNames": string[],
+  "intent": string,
+  "framework": "testng" | "junit4" | "junit5" | "pytest" | "mocha" | "unknown",
+  "annotations": {
+    "beforeAll": string[],    // e.g. ["@BeforeClass", "@BeforeSuite"]
+    "afterAll": string[],
+    "beforeEach": string[],   // e.g. ["@BeforeMethod"]
+    "afterEach": string[],
+    "testAnnotations": string[], // e.g. ["@Test", "@Test(priority=1)", "@Test(dataProvider=...)"]
+    "groups": string[],       // TestNG groups/categories
+    "dataProviders": string[] // names of @DataProvider methods used
+  },
+  "locators": [
+    {
+      "strategy": "id" | "xpath" | "css" | "name" | "className" | "linkText" | "tagName" | "partialLinkText",
+      "value": string,
+      "context": string  // what element this refers to e.g. "login button"
+    }
+  ],
+  "actions": string[],        // e.g. ["click", "sendKeys", "clear", "submit", "selectByVisibleText"]
+  "assertions": [
+    {
+      "type": string,          // e.g. "assertEquals", "assertTrue", "assertThat"
+      "description": string    // what is being asserted
+    }
+  ],
+  "waits": [
+    {
+      "type": "implicit" | "explicit" | "fluent" | "thread.sleep",
+      "condition": string,     // e.g. "visibilityOfElementLocated", "elementToBeClickable"
+      "timeoutSeconds": number
+    }
+  ],
+  "browserInteractions": [
+    {
+      "type": string,          // e.g. "navigate", "switchToFrame", "switchToAlert", "switchToWindow", "executeScript", "uploadFile"
+      "detail": string
+    }
+  ],
+  "pageObjectsUsed": string[], // class names of Page Objects instantiated
+  "testDataSources": [
+    {
+      "type": "dataProvider" | "excel" | "csv" | "properties" | "hardcoded" | "database",
+      "detail": string
+    }
+  ],
+  "imports": [
+    { "module": string, "items": string[] }
+  ],
+  "baseClass": string | null,  // parent class name if extends something
+  "parallelConfig": {
+    "enabled": boolean,
+    "threadCount": number | null,
+    "scope": "method" | "class" | "suite" | null
+  }
+}`;
 
-// ─── Utility File Analysis ──────────────────────────────────────────────────
+export const getAnalyzeSeleninumTestPrompt = (fileContent: string): string =>
+  ANALYZE_SELENIUM_TEST_PROMPT + `\n\nFile content:\n${fileContent}`;
 
-export const ANALYZE_SELENIUM_UTILITY_PROMPT = `Analyze this Selenium utility/helper file and extract:
-- PRIMARY_PURPOSE: What is the main purpose of this utility (e.g., "Page Object for Login page", "WebDriver helper methods", "Custom wait utilities")
-- SELENIUM_COMPONENTS: List of Selenium components used (WebDriver, By, WebElement, WebDriverWait, Actions, etc.)
-- CONVERSION_REQUIRED: Does this file need conversion to Playwright? (true/false)
-- CONVERSION_REASON: Why does it need (or not need) conversion?
-- DEPENDENCIES: Any internal dependencies (other files it imports from)
-- CUSTOMIZATIONS: Any custom implementations that would need special handling during conversion
 
-Return a JSON object with keys: primaryPurpose, seleniumComponents, conversionRequired, conversionReason, dependencies, customizations.
+// ─── Utility File Analysis ───────────────────────────────────────────────────
+
+export const ANALYZE_SELENIUM_UTILITY_PROMPT = `You are a Selenium-to-Playwright migration expert.
+Analyze this Selenium utility/helper file and extract EVERYTHING needed to rewrite it for Playwright.
+
+Return ONLY a valid JSON object with these exact keys:
+
+{
+  "primaryPurpose": string,       // e.g. "Page Object for Login page", "WebDriver factory", "Custom wait helper"
+  "classType": "page-object" | "base-page" | "driver-manager" | "helper" | "listener" | "util" | "constant" | "data-provider" | "other",
+  "seleniumComponents": string[], // exact Selenium classes used: WebDriver, By, WebElement, WebDriverWait, Actions, Select, etc.
+  "pageObjectDetails": {
+    "url": string | null,           // if navigates to a specific URL
+    "locators": [
+      {
+        "fieldName": string,        // Java field name e.g. "usernameInput"
+        "annotation": string,       // e.g. "@FindBy(id=\"username\")"
+        "strategy": string,
+        "value": string,
+        "type": "WebElement" | "List<WebElement>"
+      }
+    ],
+    "methods": [
+      {
+        "name": string,
+        "returnType": string,
+        "parameters": string[],
+        "actions": string[],        // selenium calls inside this method
+        "description": string
+      }
+    ],
+    "usesPageFactory": boolean
+  } | null,
+  "driverManagerDetails": {
+    "browserSupport": string[],     // e.g. ["chrome", "firefox", "edge"]
+    "usesWebDriverManager": boolean,
+    "usesRemoteWebDriver": boolean,
+    "gridUrl": string | null,
+    "options": string[],            // ChromeOptions, FirefoxOptions etc.
+    "capabilities": string[]        // desired capabilities set
+  } | null,
+  "conversionRequired": boolean,
+  "conversionReason": string,
+  "conversionScope": "none" | "minimal" | "moderate" | "significant",
+  "playwrightEquivalent": string,   // brief description of what this becomes in Playwright
+  "imports": [{ "module": string, "items": string[] }],
+  "dependencies": string[],         // other internal files this imports
+  "customizations": string[]        // anything needing special handling
+}
 
 File path: {filePath}
 File content:
 `;
 
-export const getAnalyzeSeleniumUtilityPrompt = (fileContent: string, filePath: string): string => {
-  return ANALYZE_SELENIUM_UTILITY_PROMPT.replace('{filePath}', filePath) + fileContent;
-};
+export const getAnalyzeSeleniumUtilityPrompt = (fileContent: string, filePath: string): string =>
+  ANALYZE_SELENIUM_UTILITY_PROMPT.replace('{filePath}', filePath) + fileContent;
 
-// ─── Source File Analysis ───────────────────────────────────────────────────
 
-export const ANALYZE_SELENIUM_SOURCE_PROMPT = `Analyze this source file for Selenium usage and extract:
-- HAS_SELENIUM_USAGE: Does this file directly use Selenium? (true/false)
-- SELENIUM_PATTERNS: If yes, what Selenium patterns are used (e.g., "WebDriver instantiation", "Element finding", "Navigation", "Waiting")
-- CONVERSION_REQUIRED: Does this file need conversion to Playwright? (true/false)
-- CONVERSION_SCOPE: Estimate the scope of changes needed (none, minimal, moderate, significant)
-- DEPENDENCIES_ON_UTILITIES: Does this depend on Selenium utilities that would be converted? (list them)
-- BUSINESS_LOGIC: Is there business logic independent of Selenium that should be preserved as-is?
+// ─── Source File Analysis ────────────────────────────────────────────────────
 
-Return a JSON object with keys: hasSeleniumUsage, seleniumPatterns, conversionRequired, conversionScope, dependenciesOnUtilities, businessLogic.
+export const ANALYZE_SELENIUM_SOURCE_PROMPT = `You are a Selenium-to-Playwright migration expert.
+Analyze this source file for any Selenium usage that must be migrated.
 
-File path: {filePath}
-File content:
-`;
+Return ONLY a valid JSON object with these exact keys:
 
-export const getAnalyzeSeleniumSourcePrompt = (fileContent: string, filePath: string): string => {
-  return ANALYZE_SELENIUM_SOURCE_PROMPT.replace('{filePath}', filePath) + fileContent;
-};
-
-// ─── Configuration Pattern Detection ────────────────────────────────────────
-
-export const ANALYZE_SELENIUM_CONFIG_PROMPT = `Analyze this configuration/properties file for Selenium patterns and extract:
-- CONFIG_TYPE: Type of configuration (e.g., "Build config (Maven/Gradle)", "Test properties", "Environment variables", "Selenium configuration", "Browser setup")
-- SELENIUM_SETTINGS: List of Selenium-related settings found (browser type, timeouts, wait strategies, driver paths, etc.)
-- BROWSER_SETUP_PATTERNS: Any browser setup patterns (headless mode, desired capabilities, window size, etc.)
-- WAIT_STRATEGIES: Any wait-related configurations (implicit waits, timeouts, polling intervals)
-- DRIVER_CONFIGURATION: Any WebDriver-specific configurations
-- MIGRATION_NOTES: Any special notes for migration to Playwright (e.g., "Uses implicit waits which need explicit waits in Playwright", "Custom desired capabilities")
-
-Return a JSON object with keys: configType, seleniumSettings, browserSetupPatterns, waitStrategies, driverConfiguration, migrationNotes.
+{
+  "hasSeleniumUsage": boolean,
+  "seleniumPatterns": string[],
+  "conversionRequired": boolean,
+  "conversionReason": string,
+  "conversionScope": "none" | "minimal" | "moderate" | "significant",
+  "dependenciesOnUtilities": string[],
+  "businessLogic": string,
+  "imports": [{ "module": string, "items": string[] }]
+}
 
 File path: {filePath}
 File content:
 `;
 
-export const getAnalyzeSeleniumConfigPrompt = (fileContent: string, filePath: string): string => {
-  return ANALYZE_SELENIUM_CONFIG_PROMPT.replace('{filePath}', filePath) + fileContent;
-};
+export const getAnalyzeSeleniumSourcePrompt = (fileContent: string, filePath: string): string =>
+  ANALYZE_SELENIUM_SOURCE_PROMPT.replace('{filePath}', filePath) + fileContent;
 
-// ─── Conversion Feasibility Analysis ────────────────────────────────────────
 
-export const ANALYZE_CONVERSION_FEASIBILITY_PROMPT = `Analyze this Selenium file and assess automatic conversion feasibility:
-- COMPLEXITY_LEVEL: Rate the complexity (low, medium, high, very_high)
-- COMMAND_USAGE: Are standard Selenium commands used (WebDriver.get, find_element, click, etc.)? (percentage estimate 0-100%)
-- CUSTOM_CODE_RATIO: Estimate the ratio of custom code vs. standard Selenium calls (percentage)
-- KNOWN_ISSUES: Any patterns that are known to be problematic for auto-conversion (complex waits, custom Page Objects, dynamic locators, etc.)
-- CONFIDENCE_SCORE: Confidence level for automatic conversion (0-100%)
-- MANUAL_REVIEW_NEEDED: Does this file need manual review before conversion? (true/false)
-- BLOCKERS: Any blocking issues that would prevent automatic conversion without manual intervention?
+// ─── Config File Analysis ────────────────────────────────────────────────────
 
-Return a JSON object with keys: complexityLevel, commandUsage, customCodeRatio, knownIssues, confidenceScore, manualReviewNeeded, blockers.
+export const ANALYZE_SELENIUM_CONFIG_PROMPT = `You are a Selenium-to-Playwright migration expert.
+Analyze this config file and extract everything needed to generate equivalent Playwright config.
+
+Return ONLY a valid JSON object with these exact keys:
+
+{
+  "configType": string,
+  "buildTool": "maven" | "gradle" | "npm" | "pip" | "unknown" | null,
+  "seleniumVersion": string | null,
+  "testFramework": "testng" | "junit4" | "junit5" | "pytest" | "mocha" | "jasmine" | "unknown",
+  "testFrameworkVersion": string | null,
+  "javaVersion": string | null,
+  "dependencies": [
+    { "groupId": string, "artifactId": string, "version": string }
+  ],
+  "suiteConfig": {
+    "parallel": boolean,
+    "threadCount": number | null,
+    "suiteFiles": string[],       // testng.xml suite file references
+    "listeners": string[],        // registered listeners
+    "groups": string[]            // test groups defined
+  } | null,
+  "browserSetupPatterns": string[],
+  "waitStrategies": string[],
+  "driverConfiguration": string[],
+  "environmentVariables": string[],  // env var names used (not values)
+  "baseUrl": string | null,
+  "screenshotOnFailure": boolean,
+  "reportingConfig": string | null,  // e.g. "ExtentReports", "Allure", "Surefire"
+  "migrationNotes": string[]
+}
+
+File path: {filePath}
+File content:
+`;
+
+export const getAnalyzeSeleniumConfigPrompt = (fileContent: string, filePath: string): string =>
+  ANALYZE_SELENIUM_CONFIG_PROMPT.replace('{filePath}', filePath) + fileContent;
+
+
+// ─── Conversion Feasibility ──────────────────────────────────────────────────
+
+export const ANALYZE_CONVERSION_FEASIBILITY_PROMPT = `Analyze this Selenium file for automatic conversion feasibility.
+
+Return ONLY a valid JSON object with these exact keys:
+
+{
+  "complexityLevel": "low" | "medium" | "high" | "very_high",
+  "commandUsage": number,
+  "customCodeRatio": number,
+  "knownIssues": string[],
+  "confidenceScore": number,
+  "manualReviewNeeded": boolean,
+  "blockers": string[]
+}
 
 File content (first 3000 chars):
 `;
 
-export const getAnalyzeConversionFeasibilityPrompt = (fileContent: string): string => {
-  return ANALYZE_CONVERSION_FEASIBILITY_PROMPT + fileContent.substring(0, 3000);
-};
+export const getAnalyzeConversionFeasibilityPrompt = (fileContent: string): string =>
+  ANALYZE_CONVERSION_FEASIBILITY_PROMPT + fileContent.substring(0, 3000);

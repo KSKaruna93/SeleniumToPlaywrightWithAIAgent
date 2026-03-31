@@ -36,23 +36,34 @@ PROJECT-LEVEL AWARENESS — apply these rules across the entire repo, not per fi
 `.trim();
 
 // ─── Test file prompt ─────────────────────────────────────────────────────────
-//
-// Each Selenium test class becomes ONE .spec.ts file.
-// Page objects used only by this test are defined inline at the top.
-// Page objects shared with other tests are imported from tests/pages/.
-// If this test extended BaseTest, import the base fixture from tests/fixtures/base.fixture.ts.
 
 export function buildConversionPrompt(testFile: {
   path: string;
   framework: 'TestNG' | 'JUnit4' | 'JUnit5' | string;
   intent: string;
   content?: string;
-  /** Page object class names that are shared across multiple test files */
   sharedPageObjects?: string[];
-  /** Whether this test class extends a BaseTest / base class */
   extendsBaseTest?: boolean;
-  /** Resolved base URL extracted from the project config */
   baseUrl?: string;
+  // FIX 2: Rich scanner fields now accepted and injected into prompt
+  testNames?: string[];
+  annotations?: {
+    beforeAll: string[];
+    afterAll: string[];
+    beforeEach: string[];
+    afterEach: string[];
+    testAnnotations: string[];
+    groups: string[];
+    dataProviders: string[];
+  };
+  locators?: Array<{ strategy: string; value: string; context: string }>;
+  actions?: string[];
+  assertions?: Array<{ type: string; description: string }>;
+  waits?: Array<{ type: string; condition: string; timeoutSeconds: number }>;
+  browserInteractions?: Array<{ type: string; detail: string }>;
+  testDataSources?: Array<{ type: string; detail: string }>;
+  parallelConfig?: { enabled: boolean; threadCount: number | null; scope: string | null };
+  dataProviders?: string[];
 }): string {
   const sharedPOMNote = testFile.sharedPageObjects?.length
     ? `The following page object classes are shared and have already been converted to
@@ -68,6 +79,9 @@ ${testFile.sharedPageObjects.map(p => `  - ${p} → import { ${p} } from '../pag
     : '';
 
   const frameworkLifecycle = buildFrameworkLifecycleRules(testFile.framework);
+
+  // FIX 2: Build rich pre-analysed data section from scanner output
+  const richDataSection = buildRichDataSection(testFile);
 
   return `
 You are converting a Selenium ${testFile.framework} test class into a Playwright TypeScript spec file.
@@ -105,46 +119,68 @@ ${frameworkLifecycle}
 ═══════════════════════════════════════════════════════
 SELECTOR MAPPING
 ═══════════════════════════════════════════════════════
-By.id("x")          → page.locator('#x')
-By.name("x")        → page.locator('[name="x"]')
-By.css("x")         → page.locator('x')
-By.xpath("x")       → page.locator('xpath=x')
-By.linkText("x")    → page.locator('text=x')
-By.className("x")   → page.locator('.x')
-If selector unknown → page.locator('#unknown') // TODO: verify selector
+By.id("x")              → page.locator('#x')
+By.name("x")            → page.locator('[name="x"]')
+By.css("x")             → page.locator('x')
+By.xpath("x")           → page.locator('xpath=x')
+By.linkText("x")        → page.locator('text=x')
+By.className("x")       → page.locator('.x')
+By.tagName("x")         → page.locator('x')
+By.partialLinkText("x") → page.locator('text=/x/i')
+If selector unknown     → page.locator('#unknown') // TODO: verify selector
+
+Frame handling:
+driver.switchTo().frame(el)        → await page.frameLocator('iframe').locator('...')
+driver.switchTo().defaultContent() → (not needed — frameLocator scopes automatically)
+
+Alert handling:
+driver.switchTo().alert().accept()  → page.on('dialog', d => d.accept())
+driver.switchTo().alert().dismiss() → page.on('dialog', d => d.dismiss())
+driver.switchTo().alert().getText() → captured via dialog.message()
+
+Shadow DOM:
+driver.executeScript("return el.shadowRoot...") → page.locator('host-el').locator('inner-el')
 
 ═══════════════════════════════════════════════════════
 ACTION MAPPING
 ═══════════════════════════════════════════════════════
-element.click()          → await locator.click()
-element.sendKeys(v)      → await locator.fill(v)
-element.clear()          → await locator.clear()
-element.getText()        → await locator.innerText()
-element.getAttribute(a)  → await locator.getAttribute(a)
-element.isDisplayed()    → await locator.isVisible()
-element.isEnabled()      → await locator.isEnabled()
-driver.get(url)          → await page.goto(url)
-driver.getTitle()        → await page.title()
-driver.navigate().back() → await page.goBack()
-Select(el).selectByVisibleText(v) → await locator.selectOption({ label: v })
-Select(el).selectByValue(v)       → await locator.selectOption(v)
-Actions.moveToElement(el)         → await locator.hover()
-Actions.dragAndDrop(src, tgt)     → await page.dragAndDrop(srcSel, tgtSel)
+element.click()                           → await locator.click()
+element.sendKeys(v)                       → await locator.fill(v)
+element.clear()                           → await locator.clear()
+element.getText()                         → await locator.innerText()
+element.getAttribute(a)                   → await locator.getAttribute(a)
+element.isDisplayed()                     → await locator.isVisible()
+element.isEnabled()                       → await locator.isEnabled()
+driver.get(url)                           → await page.goto(url)
+driver.getTitle()                         → await page.title()
+driver.navigate().back()                  → await page.goBack()
+driver.navigate().forward()               → await page.goForward()
+driver.navigate().refresh()               → await page.reload()
+driver.getCurrentUrl()                    → page.url()
+driver.executeScript("...")               → await page.evaluate("...")
+Select(el).selectByVisibleText(v)         → await locator.selectOption({ label: v })
+Select(el).selectByValue(v)              → await locator.selectOption(v)
+Select(el).selectByIndex(i)              → await locator.selectOption({ index: i })
+Actions.moveToElement(el)                 → await locator.hover()
+Actions.dragAndDrop(src, tgt)             → await page.dragAndDrop(srcSel, tgtSel)
+Actions.sendKeys(Keys.ENTER)              → await locator.press('Enter')
+driver.findElements(...).size()           → await locator.count()
 
 ═══════════════════════════════════════════════════════
 ASSERTION MAPPING
 ═══════════════════════════════════════════════════════
-assertEquals(a, b)   → expect(a).toBe(b)
-assertTrue(x)        → expect(x).toBeTruthy()
-assertFalse(x)       → expect(x).toBeFalsy()
-assertNull(x)        → expect(x).toBeNull()
-assertNotNull(x)     → expect(x).not.toBeNull()
-assertThat(x, containsString(y)) → expect(x).toContain(y)
-Page URL check       → await expect(page).toHaveURL('/path')
-Element text check   → await expect(locator).toHaveText('value')
-Element visibility   → await expect(locator).toBeVisible()
-Element count        → await expect(locator).toHaveCount(n)
-Input value check    → await expect(locator).toHaveValue('x')
+assertEquals(a, b)                        → expect(a).toBe(b)
+assertTrue(x)                             → expect(x).toBeTruthy()
+assertFalse(x)                            → expect(x).toBeFalsy()
+assertNull(x)                             → expect(x).toBeNull()
+assertNotNull(x)                          → expect(x).not.toBeNull()
+assertThat(x, containsString(y))          → expect(x).toContain(y)
+Page URL check                            → await expect(page).toHaveURL('/path')
+Element text check                        → await expect(locator).toHaveText('value')
+Element visibility                        → await expect(locator).toBeVisible()
+Element count                             → await expect(locator).toHaveCount(n)
+Input value check                         → await expect(locator).toHaveValue('x')
+Element attribute check                   → await expect(locator).toHaveAttribute('attr', 'val')
 
 ═══════════════════════════════════════════════════════
 REMOVE ENTIRELY
@@ -160,7 +196,7 @@ REMOVE ENTIRELY
 CREDENTIALS & TEST DATA
 ═══════════════════════════════════════════════════════
 - Credentials → process.env.TEST_USER and process.env.TEST_PASSWORD
-- Any value that came from TestData.java or Constants.java → import from '../data/testData'
+- Any value from TestData.java or Constants.java → import from '../data/testData'
   or '../utils/constants'. Do not inline magic strings that have a named constant origin.
 
 ═══════════════════════════════════════════════════════
@@ -171,44 +207,7 @@ DATA-DRIVEN TESTS
 - Larger / complex sets → typed const array + for...of loop inside a single test()
 - Preserve every original data row — do not drop cases.
 
-═══════════════════════════════════════════════════════
-EXAMPLE OUTPUT
-═══════════════════════════════════════════════════════
-
-import { test, expect, Page } from '@playwright/test';
-
-class LoginPage {
-  constructor(private readonly page: Page) {}
-
-  readonly usernameInput = this.page.locator('#username');
-  readonly passwordInput = this.page.locator('#password');
-  readonly submitButton  = this.page.locator('[type="submit"]');
-  readonly errorMessage  = this.page.locator('.error-msg');
-
-  async login(username: string, password: string) {
-    await this.usernameInput.fill(username);
-    await this.passwordInput.fill(password);
-    await this.submitButton.click();
-  }
-}
-
-test.describe('Login', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-  });
-
-  test('valid credentials redirect to dashboard', async ({ page }) => {
-    const loginPage = new LoginPage(page);
-    await loginPage.login(process.env.TEST_USER!, process.env.TEST_PASSWORD!);
-    await expect(page).toHaveURL('/dashboard');
-  });
-
-  test('invalid credentials show error', async ({ page }) => {
-    const loginPage = new LoginPage(page);
-    await loginPage.login('wrong@example.com', 'badpassword');
-    await expect(loginPage.errorMessage).toBeVisible();
-  });
-});
+${richDataSection}
 
 ═══════════════════════════════════════════════════════
 INPUT
@@ -223,7 +222,93 @@ Convert the above. Output the complete .spec.ts file only — nothing else.
 `.trim();
 }
 
-// ─── Framework lifecycle rules (branched) ─────────────────────────────────────
+// FIX 2: Rich pre-analysed data section builder
+function buildRichDataSection(testFile: {
+  testNames?: string[];
+  annotations?: {
+    beforeAll: string[]; afterAll: string[];
+    beforeEach: string[]; afterEach: string[];
+    testAnnotations: string[]; groups: string[];
+    dataProviders: string[];
+  };
+  locators?: Array<{ strategy: string; value: string; context: string }>;
+  actions?: string[];
+  assertions?: Array<{ type: string; description: string }>;
+  waits?: Array<{ type: string; condition: string; timeoutSeconds: number }>;
+  browserInteractions?: Array<{ type: string; detail: string }>;
+  testDataSources?: Array<{ type: string; detail: string }>;
+  parallelConfig?: { enabled: boolean; threadCount: number | null; scope: string | null };
+  dataProviders?: string[];
+}): string {
+  const hasAnyRichData =
+    (testFile.testNames?.length) ||
+    (testFile.locators?.length) ||
+    (testFile.actions?.length) ||
+    (testFile.assertions?.length) ||
+    (testFile.waits?.length) ||
+    (testFile.dataProviders?.length);
+
+  if (!hasAnyRichData) return '';
+
+  const locatorLines = (testFile.locators || [])
+    .map(l => `  ${l.strategy}("${l.value}") → ${l.context}`)
+    .join('\n') || '  none pre-detected';
+
+  const assertionLines = (testFile.assertions || [])
+    .map(a => `  ${a.type}: ${a.description}`)
+    .join('\n') || '  see source';
+
+  const waitLines = (testFile.waits || [])
+    .map(w => `  ${w.type}(${w.condition}, ${w.timeoutSeconds}s) → REMOVE — Playwright auto-waits`)
+    .join('\n') || '  none';
+
+  const browserLines = (testFile.browserInteractions || [])
+    .map(b => `  ${b.type}: ${b.detail}`)
+    .join('\n') || '  none';
+
+  const dataSourceLines = (testFile.testDataSources || [])
+    .map(d => `${d.type}(${d.detail})`)
+    .join(', ') || 'none';
+
+  const beforeAnnotations = [
+    ...(testFile.annotations?.beforeAll  || []),
+    ...(testFile.annotations?.beforeEach || []),
+  ].join(', ') || 'none';
+
+  const afterAnnotations = [
+    ...(testFile.annotations?.afterAll  || []),
+    ...(testFile.annotations?.afterEach || []),
+  ].join(', ') || 'none';
+
+  return `
+═══════════════════════════════════════════════════════
+PRE-ANALYSED STRUCTURE (from static scanner — use as your conversion guide)
+═══════════════════════════════════════════════════════
+Test methods   : ${(testFile.testNames || []).join(', ') || 'see source'}
+Lifecycle used : before=[${beforeAnnotations}] after=[${afterAnnotations}]
+DataProviders  : ${(testFile.dataProviders || []).join(', ') || 'none'}
+Groups         : ${(testFile.annotations?.groups || []).join(', ') || 'none'}
+Parallel       : enabled=${testFile.parallelConfig?.enabled || false}, scope=${testFile.parallelConfig?.scope || 'none'}, threads=${testFile.parallelConfig?.threadCount || 'n/a'}
+
+Locators found (strategy → value → context):
+${locatorLines}
+
+Selenium actions used: ${(testFile.actions || []).join(', ') || 'see source'}
+
+Assertions found:
+${assertionLines}
+
+Wait patterns (ALL must be removed — Playwright auto-waits):
+${waitLines}
+
+Browser interactions:
+${browserLines}
+
+Test data sources: ${dataSourceLines}
+`.trim();
+}
+
+// ─── Framework lifecycle rules ─────────────────────────────────────────────────
 
 function buildFrameworkLifecycleRules(framework: string): string {
   switch (framework) {
@@ -262,20 +347,17 @@ function buildFrameworkLifecycleRules(framework: string): string {
 @Test          → test()
 @Test(enabled=false) → test.skip()
 @Test(groups=...) → use test.describe grouping to mirror groups
+@Test(threadPoolSize=N) → handled by playwright.config.ts workers setting
 @DataProvider + @Test(dataProvider=...) → typed array + test.each or for...of
 `.trim();
   }
 }
 
-// ─── Shared Page Object prompt ────────────────────────────────────────────────
-//
-// Used when a page object class is referenced by more than one test class.
-// Output goes to tests/pages/<ClassName>.ts and is imported by the relevant specs.
+// ─── Shared Page Object prompt ─────────────────────────────────────────────────
 
 export function buildPageObjectPrompt(pageFile: {
   path: string;
   content: string;
-  /** Other page object class names already converted, for cross-POM imports */
   siblingPageObjects?: string[];
 }): string {
   const siblingNote = pageFile.siblingPageObjects?.length
@@ -325,20 +407,58 @@ Output the complete TypeScript class file only.
 `.trim();
 }
 
-// ─── Utility / helper prompt ──────────────────────────────────────────────────
-//
-// For non-POM utility classes (helpers, data builders, etc.) shared across tests.
-// Output goes to tests/utils/<ClassName>.ts.
+// ─── Utility / helper prompt ───────────────────────────────────────────────────
 
 export function buildUtilityConversionPrompt(utilityFile: {
   path: string;
   type: string;
   content: string;
+  // FIX 2: Accept rich scanner fields for better conversion
+  pageObjectDetails?: any;
+  driverManagerDetails?: any;
+  playwrightEquivalent?: string;
 }): string {
+  const pageObjectHint = utilityFile.pageObjectDetails
+    ? `
+PRE-ANALYSED PAGE OBJECT STRUCTURE (use this as your conversion guide):
+URL: ${utilityFile.pageObjectDetails.url || 'none'}
+Uses PageFactory: ${utilityFile.pageObjectDetails.usesPageFactory || false}
+
+Locators:
+${(utilityFile.pageObjectDetails.locators || [])
+  .map((l: any) => `  ${l.fieldName}: ${l.annotation} → this.page.locator('${mapLocatorHint(l.strategy, l.value)}')`)
+  .join('\n') || '  see source'}
+
+Methods:
+${(utilityFile.pageObjectDetails.methods || [])
+  .map((m: any) => `  async ${m.name}(${m.parameters?.join(', ') || ''}): ${m.returnType} — ${m.description}`)
+  .join('\n') || '  see source'}
+`
+    : '';
+
+  const driverHint = utilityFile.driverManagerDetails
+    ? `
+PRE-ANALYSED DRIVER MANAGER STRUCTURE:
+Browsers supported: ${(utilityFile.driverManagerDetails.browserSupport || []).join(', ')}
+Uses WebDriverManager: ${utilityFile.driverManagerDetails.usesWebDriverManager || false}
+Uses RemoteWebDriver: ${utilityFile.driverManagerDetails.usesRemoteWebDriver || false}
+Grid URL: ${utilityFile.driverManagerDetails.gridUrl || 'none'}
+→ Convert to: playwright.config.ts projects[] — this file may not be needed at all.
+`
+    : '';
+
+  const equivalentHint = utilityFile.playwrightEquivalent
+    ? `Playwright equivalent: ${utilityFile.playwrightEquivalent}`
+    : '';
+
   return `
 You are converting a Java Selenium utility class into a reusable Playwright TypeScript module.
-This file will live at tests/utils/ and be imported by spec files.
+This file will live at tests/utils/ or tests/pages/ and be imported by spec files.
 It must NOT contain test() calls.
+
+${equivalentHint}
+${pageObjectHint}
+${driverHint}
 
 RULES
 - First line: import { Page, Locator } from '@playwright/test'; (only if browser interaction exists)
@@ -351,6 +471,7 @@ RULES
 - No base class inheritance.
 - If a selector cannot be determined: this.page.locator('#unknown') // TODO: verify selector
 - Pure logic helpers (no browser interaction) → plain TypeScript class, no Playwright imports.
+- Driver manager classes → convert to a comment explaining playwright.config.ts replaces this.
 
 MAPPING
 By.id("x")         → this.page.locator('#x')
@@ -375,15 +496,24 @@ Output the complete TypeScript class file only.
 `.trim();
 }
 
-// ─── TestData / Constants prompt ──────────────────────────────────────────────
-//
-// Converts TestData.java, Constants.java, or similar value-holder classes.
-// Output goes to tests/data/testData.ts or tests/utils/constants.ts.
+function mapLocatorHint(strategy: string, value: string): string {
+  switch (strategy) {
+    case 'id':          return `#${value}`;
+    case 'name':        return `[name="${value}"]`;
+    case 'css':         return value;
+    case 'xpath':       return `xpath=${value}`;
+    case 'linkText':    return `text=${value}`;
+    case 'className':   return `.${value}`;
+    default:            return value;
+  }
+}
+
+// ─── TestData / Constants prompt ───────────────────────────────────────────────
 
 export function buildTestDataConversionPrompt(dataFile: {
   path: string;
   content: string;
-  outputPath: 'tests/data/testData.ts' | 'tests/utils/constants.ts' | string;
+  outputPath: string;
 }): string {
   return `
 You are converting a Java test data or constants class to TypeScript.
@@ -408,16 +538,11 @@ Output the complete TypeScript file only.
 `.trim();
 }
 
-// ─── BaseTest / Fixture prompt ────────────────────────────────────────────────
-//
-// Converts BaseTest.java into a Playwright custom fixture.
-// Output goes to tests/fixtures/base.fixture.ts.
-// All specs that previously extended BaseTest must import test from this fixture.
+// ─── BaseTest / Fixture prompt ─────────────────────────────────────────────────
 
 export function buildBaseFixturePrompt(baseTestFile: {
   path: string;
   content: string;
-  /** Any helper methods on BaseTest that specs call directly */
   exposedHelpers?: string[];
 }): string {
   return `
@@ -438,27 +563,6 @@ RULES
 - No Selenium imports or APIs.
 - No driver references.
 
-EXAMPLE STRUCTURE
-import { test as base, expect, Page } from '@playwright/test';
-
-type BaseFixtures = {
-  loggedInPage: Page;
-};
-
-export const test = base.extend<BaseFixtures>({
-  loggedInPage: async ({ page }, use) => {
-    await page.goto(process.env.BASE_URL + '/login');
-    await page.locator('#username').fill(process.env.TEST_USER!);
-    await page.locator('#password').fill(process.env.TEST_PASSWORD!);
-    await page.locator('[type="submit"]').click();
-    await expect(page).toHaveURL('/dashboard');
-    await use(page);
-    // teardown (if any) goes here
-  },
-});
-
-export { expect };
-
 INPUT
 File: ${baseTestFile.path}
 
@@ -469,7 +573,7 @@ Output the complete tests/fixtures/base.fixture.ts file only.
 `.trim();
 }
 
-// ─── Source file prompt ───────────────────────────────────────────────────────
+// ─── Source file prompt ────────────────────────────────────────────────────────
 
 export function buildSourceConversionPrompt(sourceFile: {
   path: string;
@@ -503,7 +607,7 @@ Output the complete TypeScript file only.
 `.trim();
 }
 
-// ─── Config file prompt ───────────────────────────────────────────────────────
+// ─── Config file prompt ────────────────────────────────────────────────────────
 
 export function buildConfigConversionPrompt(configFile: {
   path: string;
@@ -518,6 +622,11 @@ Convert this configuration file for a Playwright TypeScript project.
 - Preserve all non-Selenium configuration unchanged.
 - Output only the converted file content, no explanation.
 
+Detected patterns:
+- Browser setup config present: ${configFile.detected.hasBrowser}
+- Wait strategy config present: ${configFile.detected.hasWait}
+- WebDriver config present:     ${configFile.detected.hasDriver}
+
 File: ${configFile.path}
 
 Source:
@@ -525,38 +634,26 @@ ${configFile.content}
 `.trim();
 }
 
-// ─── Scaffold — project structure ────────────────────────────────────────────
-//
-// Generates the standard Playwright project scaffold.
-// Folder layout:
-//   tests/
-//     <module>/          ← mirrors Java package structure
-//       *.spec.ts
-//     pages/             ← shared page objects
-//       *.ts
-//     fixtures/
-//       base.fixture.ts  ← converted from BaseTest
-//     data/
-//       testData.ts      ← converted from TestData.java
-//     utils/
-//       constants.ts     ← converted from Constants.java
-//   playwright.config.ts
-//   package.json
-//   tsconfig.json
-//   .env.example
-//   .gitignore
+// ─── Scaffold generators ───────────────────────────────────────────────────────
 
-export function generatePlaywrightConfig(baseUrl: string): string {
+// FIX 7: Accept suiteConfig to wire parallel settings from testng.xml
+export function generatePlaywrightConfig(baseUrl: string, suiteConfig?: any): string {
+  const parallel    = suiteConfig?.parallel ?? true;
+  const threadCount = suiteConfig?.threadCount ?? null;
+  const workerLine  = threadCount
+    ? `workers: process.env.CI ? 1 : ${threadCount},`
+    : `workers: process.env.CI ? 1 : undefined,`;
+
   return `import { defineConfig, devices } from '@playwright/test';
 import dotenv from 'dotenv';
 dotenv.config();
 
 export default defineConfig({
   testDir: './tests',
-  fullyParallel: true,
+  fullyParallel: ${parallel},
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  ${workerLine}
   reporter: [['html'], ['list']],
   use: {
     baseURL: process.env.BASE_URL || '${baseUrl}',
@@ -577,12 +674,12 @@ export function generatePackageJson(repoName: string): string {
     name: repoName || 'playwright-tests',
     version: '1.0.0',
     scripts: {
-      test:           'playwright test',
-      'test:headed':  'playwright test --headed',
-      'test:debug':   'playwright test --debug',
-      'test:report':  'playwright show-report',
-      'test:chromium':'playwright test --project=chromium',
-      'test:firefox': 'playwright test --project=firefox',
+      test:            'playwright test',
+      'test:headed':   'playwright test --headed',
+      'test:debug':    'playwright test --debug',
+      'test:report':   'playwright show-report',
+      'test:chromium': 'playwright test --project=chromium',
+      'test:firefox':  'playwright test --project=firefox',
     },
     devDependencies: {
       '@playwright/test': '^1.44.0',
@@ -710,16 +807,86 @@ ${specFiles.map(f => `- \`${f}\``).join('\n')}
 `;
 }
 
-export function generateBaseFixture(): string { return ''; }
-export function generateTestUtils():   string { return ''; }
+// FIX 3: generateBaseFixture now returns a real usable fixture stub
+export function generateBaseFixture(): string {
+  return `import { test as base, expect, Page } from '@playwright/test';
 
-// ─── Config converters ────────────────────────────────────────────────────────
+type BaseFixtures = {
+  authenticatedPage: Page;
+};
+
+export const test = base.extend<BaseFixtures>({
+  authenticatedPage: async ({ page }, use) => {
+    // TODO: implement login setup converted from BaseTest
+    await page.goto(process.env.BASE_URL + '/login');
+    await page.locator('#username').fill(process.env.TEST_USER!);
+    await page.locator('#password').fill(process.env.TEST_PASSWORD!);
+    await page.locator('[type="submit"]').click();
+    await use(page);
+    // teardown if needed
+  },
+});
+
+export { expect };
+`;
+}
+
+// FIX 3: New — generates fixture with original BaseTest source embedded as guide
+export function generateBaseFixtureFromContent(baseTestFile: any): string {
+  const content = baseTestFile.content || '';
+  return `import { test as base, expect, Page } from '@playwright/test';
+
+// Converted from: ${baseTestFile.path}
+// Review the original source below and complete the fixture:
+/*
+${content.substring(0, 2000)}${content.length > 2000 ? '\n... (truncated — see original file)' : ''}
+*/
+
+type BaseFixtures = {
+  authenticatedPage: Page;
+};
+
+export const test = base.extend<BaseFixtures>({
+  authenticatedPage: async ({ page }, use) => {
+    await page.goto(process.env.BASE_URL!);
+    // TODO: add setup from BaseTest (@BeforeMethod / @Before / @BeforeEach)
+    await use(page);
+    // TODO: add teardown from BaseTest (@AfterMethod / @After / @AfterEach)
+  },
+});
+
+export { expect };
+`;
+}
+
+export function generateTestUtils(): string {
+  return `import { Page, expect } from '@playwright/test';
+
+/**
+ * Shared test utility helpers.
+ * Add common reusable functions here that are needed across multiple spec files.
+ */
+
+export async function waitForPageLoad(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle');
+}
+
+export async function takeScreenshot(page: Page, name: string): Promise<void> {
+  await page.screenshot({ path: \`test-results/screenshots/\${name}.png\`, fullPage: true });
+}
+`;
+}
+
+// ─── Config converters ─────────────────────────────────────────────────────────
 
 export function parsePackageJson(content: string): any {
   try { return JSON.parse(content); } catch { return {}; }
 }
 
-export function generateNewPackageJson(content: string, opts: { repoName?: string } = {}): string {
+export function generateNewPackageJson(
+  content: string,
+  opts: { repoName?: string } = {}
+): string {
   const pkg = parsePackageJson(content);
   return generatePackageJson(opts.repoName || pkg.name || 'playwright-tests');
 }
@@ -730,31 +897,61 @@ export function parsePomXml(content: string): Record<string, string> {
   return { groupId: get('groupId'), artifactId: get('artifactId'), version: get('version') };
 }
 
-/**
- * Extracts baseURL from pom.xml surefire/failsafe systemPropertyVariables.
- * Returns null if not found.
- */
 export function extractBaseUrlFromPomXml(content: string): string | null {
-  // Matches <baseUrl>https://...</baseUrl> or <base.url>...</base.url>
   const m =
     content.match(/<base[_.]?[Uu]rl>\s*(https?:\/\/[^<\s]+)\s*<\/base[_.]?[Uu]rl>/i) ??
     content.match(/<systemPropertyVariables>[\s\S]*?<(?:base[_.]?[Uu]rl|app\.url)>\s*(https?:\/\/[^<\s]+)/i);
   return m?.[1] ?? null;
 }
 
-/**
- * Extracts baseURL from config.properties or application.properties.
- * Returns null if not found.
- */
 export function extractBaseUrlFromProperties(content: string): string | null {
-  const m = content.match(/(?:base[._]?url|app[._]?url|selenium[._]?url)\s*=\s*(https?:\/\/\S+)/i);
+  const m = content.match(
+    /(?:base[._]?url|app[._]?url|selenium[._]?url)\s*=\s*(https?:\/\/\S+)/i
+  );
   return m?.[1] ?? null;
 }
 
-/**
- * Resolves the project baseURL by checking multiple source files in priority order.
- * Falls back to http://localhost:3000.
- */
+// FIX 1: deriveBaseUrl now reads from the manifest instead of returning hardcoded value
+export function deriveBaseUrl(manifest: any): string {
+  // Priority 1: summary.baseUrl set by scanner
+  if (manifest?.summary?.baseUrl) return manifest.summary.baseUrl;
+
+  const configs: any[] = manifest?.configFiles || [];
+
+  // Priority 2: .env / environment files
+  const envFile = configs.find((c: any) => c.type === 'env' && c.content);
+  if (envFile) {
+    const m = envFile.content.match(
+      /(?:BASE_URL|APP_URL|SELENIUM_URL)\s*=\s*(https?:\/\/\S+)/i
+    );
+    if (m?.[1]) return m[1];
+  }
+
+  // Priority 3: properties files
+  const propsFile = configs.find(
+    (c: any) => (c.type === 'properties' || c.type === 'selenium-config') && c.content
+  );
+  if (propsFile) {
+    const url = extractBaseUrlFromProperties(propsFile.content);
+    if (url) return url;
+  }
+
+  // Priority 4: pom.xml surefire systemPropertyVariables
+  const pomFile = configs.find(
+    (c: any) => c.type === 'build' && c.content?.includes('<project')
+  );
+  if (pomFile) {
+    const url = extractBaseUrlFromPomXml(pomFile.content);
+    if (url) return url;
+  }
+
+  // Priority 5: baseUrl extracted by scanner on configFiles directly
+  const configWithUrl = configs.find((c: any) => c.baseUrl);
+  if (configWithUrl?.baseUrl) return configWithUrl.baseUrl;
+
+  return 'http://localhost:3000';
+}
+
 export function resolveBaseUrl(sources: {
   pomXml?: string;
   dotEnv?: string;
@@ -762,7 +959,9 @@ export function resolveBaseUrl(sources: {
   applicationProperties?: string;
 }): string {
   if (sources.dotEnv) {
-    const m = sources.dotEnv.match(/(?:BASE_URL|SELENIUM_URL|APP_URL)\s*=\s*(https?:\/\/\S+)/i);
+    const m = sources.dotEnv.match(
+      /(?:BASE_URL|SELENIUM_URL|APP_URL)\s*=\s*(https?:\/\/\S+)/i
+    );
     if (m?.[1]) return m[1];
   }
   if (sources.configProperties) {
@@ -780,13 +979,15 @@ export function resolveBaseUrl(sources: {
   return 'http://localhost:3000';
 }
 
-export function generateNewPomXml(_content: string):           string { return ''; }
-export function parseRequirementsTxt(content: string): string[]       {
+export function generateNewPomXml(_content: string): string { return ''; }
+
+export function parseRequirementsTxt(content: string): string[] {
   return content.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
 }
-export function generateNewRequirementsTxt(_content: string):  string { return ''; }
-export function parseBuildGradle(content: string):             string { return content; }
-export function generateNewBuildGradle(_content: string):      string { return ''; }
+
+export function generateNewRequirementsTxt(_content: string): string { return ''; }
+export function parseBuildGradle(content: string):            string { return content; }
+export function generateNewBuildGradle(_content: string):     string { return ''; }
 
 export function parseDotEnv(content: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -806,7 +1007,7 @@ export function generateNewDotEnv(content: string): string {
   return lines.join('\n');
 }
 
-// ─── String utilities ─────────────────────────────────────────────────────────
+// ─── String utilities ──────────────────────────────────────────────────────────
 
 export function stripMarkdownFences(content: string): string {
   return content
@@ -828,33 +1029,23 @@ export function toSpecFilename(originalPath: string): string {
   return `${kebab}.spec.ts`;
 }
 
-/**
- * Derives the output folder path for a spec by mirroring the Java package structure.
- * e.g. src/test/java/com/app/checkout/CartTest.java → tests/checkout/cart-test.spec.ts
- */
 export function deriveSpecOutputPath(originalPath: string): string {
-  // Strip common Java source roots
   const stripped = originalPath
     .replace(/^.*src\/(?:test|main)\/java\//, '')
     .replace(/^.*src\//, '');
 
-  const parts = stripped.split('/');
+  const parts    = stripped.split('/');
   const fileName = parts.pop() ?? 'Test.java';
 
-  // Drop top-level reverse-domain segments (com, org, net, io) + org name
   const meaningfulParts = parts.filter((p, i) => {
     if (i === 0 && /^(com|org|net|io|uk|co)$/i.test(p)) return false;
     if (i === 1 && parts[0] && /^(com|org|net|io|uk|co)$/i.test(parts[0])) return false;
     return true;
   });
 
-  const folder = meaningfulParts.join('/');
+  const folder   = meaningfulParts.join('/');
   const specName = toSpecFilename(fileName);
   return folder ? `tests/${folder}/${specName}` : `tests/${specName}`;
-}
-
-export function deriveBaseUrl(_repoUrl: string): string {
-  return 'http://localhost:3000';
 }
 
 export function extractRepoName(repoUrl: string): string {
@@ -888,7 +1079,7 @@ test.describe('${name}', () => {
 `;
 }
 
-// ─── Import path utilities ────────────────────────────────────────────────────
+// ─── Import path utilities ─────────────────────────────────────────────────────
 
 export function buildImportPathMap(
   convertedFiles: Array<{ originalPath: string; newPath: string }>
@@ -903,18 +1094,40 @@ export function buildImportPathMap(
   return map;
 }
 
+// FIX 6: updateImportStatements now computes correct relative paths preserving directories
 export function updateImportStatements(
   content: string,
   importPathMap: Record<string, string>,
-  _currentFilePath: string
+  currentFilePath: string
 ): string {
+  const currentDir = currentFilePath.split('/').slice(0, -1).join('/');
+
   return content.replace(/from\s+['"]([^'"]+)['"]/g, (match, importPath) => {
-    const base = importPath.split('/').pop()?.replace(/\.[^.]+$/, '') ?? '';
-    return importPathMap[base] ? `from './${importPathMap[base].split('/').pop()}'` : match;
+    const base       = importPath.split('/').pop()?.replace(/\.[^.]+$/, '') ?? '';
+    const newFullPath = importPathMap[base];
+    if (!newFullPath) return match;
+
+    // Compute relative path from currentFile dir to target file
+    const targetParts = newFullPath.split('/');
+    const sourceParts = currentDir ? currentDir.split('/') : [];
+
+    // Find common prefix length
+    let common = 0;
+    while (
+      common < sourceParts.length &&
+      common < targetParts.length - 1 &&
+      sourceParts[common] === targetParts[common]
+    ) common++;
+
+    const ups   = sourceParts.length - common;
+    const downs = targetParts.slice(common);
+    const rel   = (ups > 0 ? '../'.repeat(ups) : './') + downs.join('/');
+
+    return `from '${rel.replace(/\.ts$/, '')}'`;
   });
 }
 
-// ─── Dependency graph utilities ───────────────────────────────────────────────
+// ─── Dependency graph utilities ────────────────────────────────────────────────
 
 export function getConversionOrder(
   fileGraph: { nodes: Array<any>; edges: Array<any> },
@@ -938,13 +1151,13 @@ export function groupFilesByConversionOrder(
   filesByPath: Record<string, any>,
   fileGraph: { nodes: Array<any>; edges: Array<any> }
 ): {
-  baseTests:  any[];
-  testData:   any[];
-  utilities:  any[];
+  baseTests:   any[];
+  testData:    any[];
+  utilities:   any[];
   pageObjects: any[];
-  sources:    any[];
-  tests:      any[];
-  configs:    any[];
+  sources:     any[];
+  tests:       any[];
+  configs:     any[];
 } {
   const order = getConversionOrder(fileGraph, filesByPath);
   const seen  = new Set<string>();
@@ -974,6 +1187,5 @@ export function groupFilesByConversionOrder(
   for (const path of order) { if (filesByPath[path]) bucket(filesByPath[path]); }
   for (const file of Object.values(filesByPath)) bucket(file);
 
-  // Conversion order: baseTests → testData → utilities → pageObjects → sources → tests → configs
   return { baseTests, testData, utilities, pageObjects, sources, tests, configs };
 }

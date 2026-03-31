@@ -82,11 +82,34 @@ class SeleniumMigrationUI {
   // ── Job submission ───────────────────────────────────────────────────────────
 
   private _handleSubmit(e: Event): void {
-    e.preventDefault();
-    const repoUrl = (new FormData(e.target as HTMLFormElement)).get('repoUrl') as string;
-    if (!repoUrl) { this._showError('Please enter a valid repository URL.'); return; }
-    this._submitJob(repoUrl);
+  e.preventDefault();
+
+  // Hide any previous error
+  const errEl = this._el('form-error');
+  if (errEl) (errEl as HTMLElement).style.display = 'none';
+
+  const rawUrl = (new FormData(e.target as HTMLFormElement)).get('repoUrl') as string;
+  const repoUrl = rawUrl?.trim();
+
+  if (!repoUrl) {
+    this._showError('Please enter a GitHub repository URL.');
+    return;
   }
+  if (rawUrl !== repoUrl) {
+    this._showError('URL must not have leading or trailing spaces. Please remove them and try again.');
+    return;
+  }
+  if (/\s/.test(repoUrl)) {
+    this._showError('URL must not contain spaces.');
+    return;
+  }
+  if (!repoUrl.startsWith('https://github.com/')) {
+    this._showError('Please enter a valid GitHub URL starting with https://github.com/');
+    return;
+  }
+
+  this._submitJob(repoUrl);
+}
 
   private async _submitJob(repoUrl: string): Promise<void> {
     try {
@@ -599,6 +622,9 @@ class SeleniumMigrationUI {
     this.lastLoggedState         = '';
     this._allFiles               = [];
     this._conversionCompleteLogged = false;
+    const errEl = this._el('form-error');
+if (errEl) { errEl.textContent = ''; (errEl as HTMLElement).style.display = 'none'; }
+this._showSection('job-form-section');
     this._showSection('job-form-section');
   }
 

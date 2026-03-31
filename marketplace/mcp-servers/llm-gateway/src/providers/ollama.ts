@@ -21,11 +21,11 @@ export class OllamaProvider implements LLMProvider {
 
   async chat(messages: ChatMessage[]): Promise<ChatResponse> {
   const response = await this.client.chat.completions.create({
-    model: 'llama-3-3-70b-sovereign',
+    model: 'qwen-3.5-122b-sovereign',
     messages: messages.map(m => ({
       role: m.role, // keep system as system
       content: m.content
-    })),
+    })), 
     max_tokens: 4096, // enough for a full converted spec file
     temperature: 0.1  // near-deterministic for code generation
   });

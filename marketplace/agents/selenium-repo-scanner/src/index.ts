@@ -33,26 +33,46 @@ interface MigrationManifest {
     path: string;
     framework: string;
     testCount: number;
+    testNames: string[];
     intent: string;
-    content?: string; // full file content
-    metadata?: {
-      size: number;
-      directory: string;
-      fileName: string;
+    content: string;
+    annotations: {
+      beforeAll: string[];
+      afterAll: string[];
+      beforeEach: string[];
+      afterEach: string[];
+      testAnnotations: string[];
+      groups: string[];
+      dataProviders: string[];
     };
+    locators: Array<{ strategy: string; value: string; context: string }>;
+    actions: string[];
+    assertions: Array<{ type: string; description: string }>;
+    waits: Array<{ type: string; condition: string; timeoutSeconds: number }>;
+    browserInteractions: Array<{ type: string; detail: string }>;
+    pageObjectsUsed: string[];
+    testDataSources: Array<{ type: string; detail: string }>;
+    imports: Array<{ module: string; items: string[] }>;
+    baseClass: string | null;
+    parallelConfig: { enabled: boolean; threadCount: number | null; scope: string | null };
+    metadata: { size: number; directory: string; fileName: string; extension: string };
   }>;
+
   utilityFiles: Array<{
     path: string;
-    type: string; // 'page-object' | 'helper' | 'base-class' | 'util' | 'driver-manager' | 'listener'
-    seleniumbUsage: string; // brief description of Selenium usage
-    dependencies: string[]; // list of imported modules/files
-    content: string; // full file content
-    imports: Array<{ module: string; items: string[] }>; // parsed imports
+    type: string;
+    seleniumbUsage: string;
+    dependencies: string[];
+    content: string;
+    imports: Array<{ module: string; items: string[] }>;
+    pageObjectDetails: any | null;
+    driverManagerDetails: any | null;
+    playwrightEquivalent: string;
     conversion: {
-      required: boolean; // does this file need conversion?
-      reason: string; // why it needs/doesn't need conversion
-      scope?: string; // 'minimal' | 'moderate' | 'significant'
-      confidence?: number; // 0-100 confidence for conversion
+      required: boolean;
+      reason: string;
+      scope?: string;
+      confidence?: number;
     };
     metadata: {
       size: number;
@@ -61,18 +81,19 @@ interface MigrationManifest {
       extension: string;
     };
   }>;
+
   sourceFiles: Array<{
     path: string;
-    type: string; // 'main' | 'controller' | 'service' | 'model' etc.
-    seleniumbUsage: string; // brief description of Selenium usage
-    dependencies: string[]; // list of imported modules/files
-    content: string; // full file content
-    imports: Array<{ module: string; items: string[] }>; // parsed imports
+    type: string;
+    seleniumbUsage: string;
+    dependencies: string[];
+    content: string;
+    imports: Array<{ module: string; items: string[] }>;
     conversion: {
-      required: boolean; // does this file need conversion?
-      reason: string; // why it needs/doesn't need conversion
-      scope?: string; // 'minimal' | 'moderate' | 'significant'
-      confidence?: number; // 0-100 confidence for conversion
+      required: boolean;
+      reason: string;
+      scope?: string;
+      confidence?: number;
     };
     metadata: {
       size: number;
@@ -81,11 +102,23 @@ interface MigrationManifest {
       extension: string;
     };
   }>;
+
   configFiles: Array<{
     path: string;
-    type: string; // 'build' | 'selenium-config' | 'testng' | 'env' | 'properties'
-    purpose: string; // what this config file is for
-    content?: string; // full file content
+    type: string;
+    purpose: string;
+    content: string;
+    buildTool: string | null;
+    testFramework: string;
+    testFrameworkVersion: string | null;
+    seleniumVersion: string | null;
+    javaVersion: string | null;
+    dependencies: Array<{ groupId: string; artifactId: string; version: string }>;
+    suiteConfig: any | null;
+    baseUrl: string | null;
+    reportingConfig: string | null;
+    screenshotOnFailure: boolean;
+    environmentVariables: string[];
     seleniumPatterns?: {
       browserSetupPatterns?: string[];
       waitStrategies?: string[];
@@ -99,6 +132,7 @@ interface MigrationManifest {
       extension: string;
     };
   }>;
+
   fileGraph: {
     nodes: Array<{
       path: string;
@@ -106,12 +140,13 @@ interface MigrationManifest {
       fileType: string;
     }>;
     edges: Array<{
-      from: string; // source file path
-      to: string; // target file path (imported/required)
-      type: 'import' | 'require' | 'config-ref'; // how the dependency is declared
-      items?: string[]; // what is imported from the target
+      from: string;
+      to: string;
+      type: 'import' | 'require' | 'config-ref';
+      items?: string[];
     }>;
   };
+
   summary: {
     totalFiles: number;
     totalTests: number;
@@ -120,6 +155,10 @@ interface MigrationManifest {
     sourceFileCount: number;
     configFileCount: number;
     frameworks: string[];
+    buildTool: string | null;
+    testFramework: string | null;
+    baseUrl: string | null;
+    reportingConfig: string | null;
     dependencyStats?: {
       totalDependencies: number;
       maxDepth: number;
@@ -149,10 +188,10 @@ class SeleniumRepoScanner extends Agent {
           type: 'object',
           properties: {
             repoUrl: { type: 'string', description: 'GitHub repository URL' },
-            jobId: { type: 'string', description: 'Job identifier' }
+            jobId: { type: 'string', description: 'Job identifier' },
           },
-          required: ['repoUrl', 'jobId']
-        }
+          required: ['repoUrl', 'jobId'],
+        },
       },
       {
         name: 'test-extraction',
@@ -160,11 +199,11 @@ class SeleniumRepoScanner extends Agent {
         inputSchema: {
           type: 'object',
           properties: {
-            filePath: { type: 'string', description: 'Path to test file' }
+            filePath: { type: 'string', description: 'Path to test file' },
           },
-          required: ['filePath']
-        }
-      }
+          required: ['filePath'],
+        },
+      },
     ];
   }
 
@@ -198,18 +237,15 @@ class SeleniumRepoScanner extends Agent {
       const githubMcpTransport = new StdioClientTransport({
         command: 'node',
         args: [githubMcpPath],
-        // FIX: Explicitly forward env so GITHUB_TOKEN reaches the MCP subprocess
         env: {
           ...process.env,
           GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? '',
         },
       });
-
       this.githubMcpClient = new Client(
         { name: 'repo-scanner-github-client', version: '1.0.0' },
         { capabilities: {} }
       );
-
       await this.githubMcpClient.connect(githubMcpTransport);
       console.log('✓ repo-scanner connected to github-mcp');
     } catch (error) {
@@ -223,12 +259,10 @@ class SeleniumRepoScanner extends Agent {
         command: 'node',
         args: [filesystemMcpPath],
       });
-
       this.filesystemMcpClient = new Client(
         { name: 'repo-scanner-filesystem-client', version: '1.0.0' },
         { capabilities: {} }
       );
-
       await this.filesystemMcpClient.connect(filesystemMcpTransport);
       console.log('✓ repo-scanner connected to filesystem-mcp');
     } catch (error) {
@@ -242,12 +276,10 @@ class SeleniumRepoScanner extends Agent {
         command: 'node',
         args: [llmGatewayPath],
       });
-
       this.llmGatewayClient = new Client(
         { name: 'repo-scanner-llm-client', version: '1.0.0' },
         { capabilities: {} }
       );
-
       await this.llmGatewayClient.connect(llmGatewayTransport);
       console.log('✓ repo-scanner connected to llm-gateway');
     } catch (error) {
@@ -261,12 +293,10 @@ class SeleniumRepoScanner extends Agent {
         command: 'node',
         args: [observabilityPath],
       });
-
       this.observabilityClient = new Client(
         { name: 'repo-scanner-observability-client', version: '1.0.0' },
         { capabilities: {} }
       );
-
       await this.observabilityClient.connect(observabilityTransport);
       console.log('✓ repo-scanner connected to observability-logger');
     } catch (error) {
@@ -280,12 +310,10 @@ class SeleniumRepoScanner extends Agent {
         command: 'node',
         args: [rateLimiterPath],
       });
-
       this.rateLimiterClient = new Client(
         { name: 'repo-scanner-rate-limiter-client', version: '1.0.0' },
         { capabilities: {} }
       );
-
       await this.rateLimiterClient.connect(rateLimiterTransport);
       console.log('✓ repo-scanner connected to rate-limiter');
     } catch (error) {
@@ -294,32 +322,32 @@ class SeleniumRepoScanner extends Agent {
   }
 
   async handle(message: AgentMessage): Promise<any> {
-  console.log(`[repo-scanner] Received task: ${message.task}`);
+    console.log(`[repo-scanner] Received task: ${message.task}`);
 
-  let result: any;
+    let result: any;
 
-  if (message.task === 'scan') {
-    const { repoUrl, jobId } = message.payload;
-    result = await this.scanRepository(repoUrl, jobId);
-  } else if (message.task === 'extract') {
-    result = await this.extractTestStructure(message.payload.filePath);
-  } else {
-    throw new Error(`Unknown task: ${message.task}`);
-  }
-
-  // Publish result to replyTo subject when called via orchestrator busRequest()
-  const replyTo: string | undefined = (message as any).replyTo;
-  if (replyTo) {
-    try {
-      await (this as any).bus.publish(replyTo, result);
-      console.log(`[scanner] Published result to ${replyTo}`);
-    } catch (err: any) {
-      console.warn(`[scanner] Failed to publish to replyTo ${replyTo}:`, err?.message);
+    if (message.task === 'scan') {
+      const { repoUrl, jobId } = message.payload;
+      result = await this.scanRepository(repoUrl, jobId);
+    } else if (message.task === 'extract') {
+      result = await this.extractTestStructure(message.payload.filePath);
+    } else {
+      throw new Error(`Unknown task: ${message.task}`);
     }
-  }
 
-  return result;
-}
+    // Publish result to replyTo subject when called via orchestrator busRequest()
+    const replyTo: string | undefined = (message as any).replyTo;
+    if (replyTo) {
+      try {
+        await (this as any).bus.publish(replyTo, result);
+        console.log(`[scanner] Published result to ${replyTo}`);
+      } catch (err: any) {
+        console.warn(`[scanner] Failed to publish to replyTo ${replyTo}:`, err?.message);
+      }
+    }
+
+    return result;
+  }
 
   private async callToolWithTimeout(
     client: Client,
@@ -385,6 +413,20 @@ class SeleniumRepoScanner extends Agent {
 
       await this.logEvent(jobId, 'manifest-generated', { manifest });
 
+      // Write manifest to examples/logs/manifest-jobId.txt as JSON string
+      try {
+        const fs = await import('fs');
+        const logsDir = join(process.cwd(), 'examples', 'logs');
+        if (!fs.existsSync(logsDir)) {
+          fs.mkdirSync(logsDir, { recursive: true });
+        }
+        const logPath = join(logsDir, `manifest-${jobId}.txt`);
+        fs.writeFileSync(logPath, JSON.stringify(manifest, null, 2), 'utf-8');
+        console.log(`[scanner] Wrote migration manifest to ${logPath}`);
+      } catch (e) {
+        console.warn('[scanner] Failed to write migration manifest log:', e);
+      }
+
       return { success: true, data: manifest };
     } catch (error: any) {
       console.error(`[scanner] scanRepository error: ${error.message}`);
@@ -436,7 +478,6 @@ class SeleniumRepoScanner extends Agent {
     const lowerPath = path.toLowerCase();
     const fileName = path.split('/').pop()?.toLowerCase() || '';
 
-    // Build configuration files
     if (
       fileName === 'pom.xml' ||
       fileName === 'build.gradle' ||
@@ -446,11 +487,8 @@ class SeleniumRepoScanner extends Agent {
       fileName === 'setup.py' ||
       fileName === 'Rakefile' ||
       fileName === 'Gemfile'
-    ) {
-      return true;
-    }
+    ) return true;
 
-    // Test configuration files
     if (
       fileName === 'testng.xml' ||
       fileName === 'junit.properties' ||
@@ -459,20 +497,15 @@ class SeleniumRepoScanner extends Agent {
       fileName === 'karma.conf.js' ||
       fileName === 'jest.config.js' ||
       fileName === 'mocha.opts'
-    ) {
-      return true;
-    }
+    ) return true;
 
-    // Selenium/WebDriver configuration
     if (
-      lowerPath.includes('selenium') && (lowerPath.includes('.properties') || lowerPath.includes('.xml') || lowerPath.includes('.conf')) ||
+      (lowerPath.includes('selenium') && (lowerPath.includes('.properties') || lowerPath.includes('.xml') || lowerPath.includes('.conf'))) ||
       fileName === '.env' ||
       fileName === '.env.example' ||
       fileName === 'config.properties' ||
       fileName === 'webdriver.properties'
-    ) {
-      return true;
-    }
+    ) return true;
 
     return false;
   }
@@ -480,18 +513,13 @@ class SeleniumRepoScanner extends Agent {
   private categorizeFile(path: string): 'test' | 'utility' | 'source' | 'config' | 'unknown' {
     const lowerPath = path.toLowerCase();
 
-    // Check for config files first
-    if (this.isConfigFile(path)) {
-      return 'config';
-    }
+    if (this.isConfigFile(path)) return 'config';
 
-    // Test files: contain test/spec/selenium keywords
     if (lowerPath.includes('test') || lowerPath.includes('spec') || lowerPath.includes('selenium')) {
-      if (lowerPath.includes('base') && lowerPath.includes('test')) return 'utility'; // BaseTest -> utility
+      if (lowerPath.includes('base') && lowerPath.includes('test')) return 'utility';
       return 'test';
     }
 
-    // Utility files: page objects, helpers, utilities, constants
     if (
       lowerPath.includes('pageobject') ||
       lowerPath.includes('page-object') ||
@@ -504,11 +532,8 @@ class SeleniumRepoScanner extends Agent {
       lowerPath.includes('driver') ||
       lowerPath.includes('listener') ||
       lowerPath.includes('manager')
-    ) {
-      return 'utility';
-    }
+    ) return 'utility';
 
-    // Default: source files
     return 'source';
   }
 
@@ -517,15 +542,10 @@ class SeleniumRepoScanner extends Agent {
     const fileName = path.split('/').pop()?.toLowerCase() || '';
 
     if (category === 'config') {
-      // Build tools
       if (fileName === 'pom.xml' || fileName === 'build.gradle' || fileName === 'build.gradle.kts' || fileName === 'package.json') return 'build';
-      // Selenium/WebDriver specific config
       if (fileName === 'webdriver.properties' || lowerPath.includes('selenium')) return 'selenium-config';
-      // Test framework config
       if (fileName === 'testng.xml' || fileName === 'pytest.ini' || fileName === 'junit.properties') return 'testng';
-      // Environment files
       if (fileName === '.env' || fileName === '.env.example') return 'env';
-      // Generic properties
       if (fileName.endsWith('.properties')) return 'properties';
       return 'config';
     }
@@ -542,11 +562,8 @@ class SeleniumRepoScanner extends Agent {
       return 'helper';
     }
 
-    if (category === 'test') {
-      return 'test';
-    }
+    if (category === 'test') return 'test';
 
-    // Source file types
     if (lowerPath.includes('controller')) return 'controller';
     if (lowerPath.includes('service')) return 'service';
     if (lowerPath.includes('model') || lowerPath.includes('entity')) return 'model';
@@ -556,26 +573,20 @@ class SeleniumRepoScanner extends Agent {
 
   private extractDependencies(fileContent: string): string[] {
     const dependencies: string[] = [];
-    
-    // Extract import statements (Java, Python, TypeScript/JavaScript)
     const importPatterns = [
-      /import\s+(?:{[^}]+}|[\w.]+)\s+from\s+['"]([^'"]+)['"]/g, // ES6 imports
-      /import\s+['"]([^'"]+)['"]/g, // ES6 default imports
-      /(?:^|\n)\s*import\s+(?:static\s+)?(?:[*\w.[{},\s]+)\s+from\s+[\w.]+/g, // Java imports
-      /(?:^|\n)\s*from\s+[\w.]+\s+import\s+/g, // Python imports
-      /require\(['"]([^'"]+)['"]\)/g, // CommonJS requires
+      /import\s+(?:{[^}]+}|[\w.]+)\s+from\s+['"]([^'"]+)['"]/g,
+      /import\s+['"]([^'"]+)['"]/g,
+      /(?:^|\n)\s*import\s+(?:static\s+)?(?:[*\w.[{},\s]+)\s+from\s+[\w.]+/g,
+      /(?:^|\n)\s*from\s+[\w.]+\s+import\s+/g,
+      /require\(['"]([^'"]+)['"]\)/g,
     ];
-
     for (const pattern of importPatterns) {
       let match;
       while ((match = pattern.exec(fileContent)) !== null) {
-        if (match[1]) {
-          dependencies.push(match[1]);
-        }
+        if (match[1]) dependencies.push(match[1]);
       }
     }
-
-    return [...new Set(dependencies)]; // Remove duplicates
+    return [...new Set(dependencies)];
   }
 
   private extractMetadata(filePath: string, fileContent: string): { size: number; directory: string; fileName: string; extension: string } {
@@ -584,14 +595,12 @@ class SeleniumRepoScanner extends Agent {
     const directory = pathParts.slice(0, -1).join('/') || '/';
     const extension = fileName.includes('.') ? '.' + fileName.split('.').pop() : '';
     const size = fileContent.length;
-
     return { size, directory, fileName, extension };
   }
 
   private parseImports(fileContent: string): Array<{ module: string; items: string[] }> {
     const imports: Array<{ module: string; items: string[] }> = [];
 
-    // ES6 imports: import { x, y } from 'module'
     const es6Pattern = /import\s+(?:{([^}]+)}|(\w+))\s+from\s+['"]([^'"]+)['"]/g;
     let match;
     while ((match = es6Pattern.exec(fileContent)) !== null) {
@@ -599,7 +608,6 @@ class SeleniumRepoScanner extends Agent {
       imports.push({ module: match[3], items });
     }
 
-    // Java imports: import package.Class; or import package.*;
     const javaPattern = /import\s+(?:static\s+)?([\w.]+(?:\.\*)?)\s*;/g;
     while ((match = javaPattern.exec(fileContent)) !== null) {
       const moduleName = match[1];
@@ -608,7 +616,6 @@ class SeleniumRepoScanner extends Agent {
       imports.push({ module, items });
     }
 
-    // Python imports: from module import x, y or import module
     const pythonFromPattern = /from\s+([\w.]+)\s+import\s+([^;\n]+)/g;
     while ((match = pythonFromPattern.exec(fileContent)) !== null) {
       const items = match[2].split(',').map(s => s.trim());
@@ -620,13 +627,11 @@ class SeleniumRepoScanner extends Agent {
       imports.push({ module: match[1], items: [match[1].split('.').pop() || ''] });
     }
 
-    // CommonJS requires: const module = require('name')
     const requirePattern = /require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
     while ((match = requirePattern.exec(fileContent)) !== null) {
       imports.push({ module: match[1], items: ['*'] });
     }
 
-    // Remove duplicates using module as key
     const uniqueMap = new Map<string, string[]>();
     for (const imp of imports) {
       const existing = uniqueMap.get(imp.module) || [];
@@ -640,76 +645,42 @@ class SeleniumRepoScanner extends Agent {
   private async analyzeFileForSelenium(
     fileContent: string,
     filePath: string,
-    category: 'test' | 'utility' | 'source' | 'config'
+    category: 'source'
   ): Promise<{
     usage: string;
     dependencies: string[];
     conversion?: { required: boolean; reason: string; scope?: string; confidence?: number };
-    patterns?: { browserSetup?: string[]; waitStrategies?: string[]; driverConfig?: string[] };
   }> {
     const dependencies = this.extractDependencies(fileContent);
     let usage = '';
     let conversion = undefined;
-    let patterns = undefined;
 
     if (!this.llmGatewayClient || !fileContent) {
       return { usage: 'Unable to analyze', dependencies };
     }
 
     try {
-      // Create appropriate prompt based on file category
-      let prompt = '';
-
-      if (category === 'test') {
-        prompt = getAnalyzeSeleninumTestPrompt(fileContent);
-      } else if (category === 'utility') {
-        prompt = getAnalyzeSeleniumUtilityPrompt(fileContent, filePath);
-      } else if (category === 'source') {
-        prompt = getAnalyzeSeleniumSourcePrompt(fileContent, filePath);
-      } else if (category === 'config') {
-        prompt = getAnalyzeSeleniumConfigPrompt(fileContent, filePath);
-      }
-
+      const prompt = getAnalyzeSeleniumSourcePrompt(fileContent, filePath);
       const analysisResult = await this.callToolWithTimeout(
         this.llmGatewayClient,
         'reason',
         { prompt },
         30000
       );
-
       const analysisContent = (analysisResult.content as { type: string; text: string }[])[0];
       const analysisData = JSON.parse(analysisContent.text);
 
-      // Extract usage/intent based on category
-      if (category === 'test') {
-        usage = analysisData.intent || 'Test file';
-      } else if (category === 'utility') {
-        usage = analysisData.primaryPurpose || 'Selenium utility';
-        conversion = {
-          required: analysisData.conversionRequired || false,
-          reason: analysisData.conversionReason || 'Unable to determine',
-          scope: analysisData.conversionScope,
-        };
-      } else if (category === 'source') {
-        usage = analysisData.hasSeleniumUsage ? 'Uses Selenium' : 'No direct Selenium usage';
-        conversion = {
-          required: analysisData.conversionRequired || false,
-          reason: analysisData.conversionReason || 'Unable to determine',
-          scope: analysisData.conversionScope,
-        };
-      } else if (category === 'config') {
-        usage = analysisData.configType || 'Configuration file';
-        patterns = {
-          browserSetup: analysisData.browserSetupPatterns,
-          waitStrategies: analysisData.waitStrategies,
-          driverConfig: analysisData.driverConfiguration,
-        };
-      }
+      usage = analysisData.hasSeleniumUsage ? 'Uses Selenium' : 'No direct Selenium usage';
+      conversion = {
+        required: analysisData.conversionRequired || false,
+        reason: analysisData.conversionReason || 'Unable to determine',
+        scope: analysisData.conversionScope,
+      };
     } catch (e) {
       usage = 'Unable to analyze';
     }
 
-    return { usage, dependencies, conversion, patterns };
+    return { usage, dependencies, conversion };
   }
 
   // ─── Dependency Graph Building ──────────────────────────────────────────────
@@ -725,90 +696,48 @@ class SeleniumRepoScanner extends Agent {
   } {
     const nodes: Array<{ path: string; type: 'test' | 'utility' | 'source' | 'config'; fileType: string }> = [];
     const edges: Array<{ from: string; to: string; type: 'import' | 'require' | 'config-ref'; items?: string[] }> = [];
-
-    // Create path map for quick lookup
     const fileMap = new Map<string, { type: 'test' | 'utility' | 'source' | 'config'; fileType: string }>();
 
-    // Add all files as nodes
-    testFiles.forEach((f) => {
-      nodes.push({ path: f.path, type: 'test', fileType: 'test' });
-      fileMap.set(f.path, { type: 'test', fileType: 'test' });
-    });
+    testFiles.forEach((f) => { nodes.push({ path: f.path, type: 'test', fileType: 'test' }); fileMap.set(f.path, { type: 'test', fileType: 'test' }); });
+    utilityFiles.forEach((f) => { nodes.push({ path: f.path, type: 'utility', fileType: f.type }); fileMap.set(f.path, { type: 'utility', fileType: f.type }); });
+    sourceFiles.forEach((f) => { nodes.push({ path: f.path, type: 'source', fileType: f.type }); fileMap.set(f.path, { type: 'source', fileType: f.type }); });
+    configFiles.forEach((f) => { nodes.push({ path: f.path, type: 'config', fileType: f.type }); fileMap.set(f.path, { type: 'config', fileType: f.type }); });
 
-    utilityFiles.forEach((f) => {
-      nodes.push({ path: f.path, type: 'utility', fileType: f.type });
-      fileMap.set(f.path, { type: 'utility', fileType: f.type });
-    });
-
-    sourceFiles.forEach((f) => {
-      nodes.push({ path: f.path, type: 'source', fileType: f.type });
-      fileMap.set(f.path, { type: 'source', fileType: f.type });
-    });
-
-    configFiles.forEach((f) => {
-      nodes.push({ path: f.path, type: 'config', fileType: f.type });
-      fileMap.set(f.path, { type: 'config', fileType: f.type });
-    });
-
-    // Build edges from imports
-    const addEdgesForFile = (file: any, fromType: 'test' | 'utility' | 'source') => {
+    const addEdgesForFile = (file: any) => {
       if (!file.imports || !Array.isArray(file.imports)) return;
-
       for (const imp of file.imports) {
-        // Try to resolve the import to a file in the scanned repo
         const resolvedPath = this.resolveImportPath(imp.module, file.path);
         if (resolvedPath && fileMap.has(resolvedPath)) {
-          edges.push({
-            from: file.path,
-            to: resolvedPath,
-            type: 'import',
-            items: imp.items,
-          });
+          edges.push({ from: file.path, to: resolvedPath, type: 'import', items: imp.items });
         }
       }
     };
 
-    testFiles.forEach((f) => addEdgesForFile(f, 'test'));
-    utilityFiles.forEach((f) => addEdgesForFile(f, 'utility'));
-    sourceFiles.forEach((f) => addEdgesForFile(f, 'source'));
+    testFiles.forEach(addEdgesForFile);
+    utilityFiles.forEach(addEdgesForFile);
+    sourceFiles.forEach(addEdgesForFile);
 
     return { nodes, edges };
   }
 
   private resolveImportPath(moduleName: string, fromFilePath: string): string | null {
-    // Remove node_modules, external packages, standard library references
-    if (
-      moduleName.startsWith('.') === false &&
-      !moduleName.includes('selenium') &&
-      !moduleName.includes('webdriver')
-    ) {
-      return null; // External package
+    if (!moduleName.startsWith('.') && !moduleName.includes('selenium') && !moduleName.includes('webdriver')) {
+      return null;
     }
-
-    // Handle relative imports
     if (moduleName.startsWith('.')) {
       const fromDir = fromFilePath.substring(0, fromFilePath.lastIndexOf('/'));
-      let resolvedPath = fromDir + '/' + moduleName;
-
-      // Normalize path
-      const parts = resolvedPath.split('/');
-      const normalized = [];
+      const parts = (fromDir + '/' + moduleName).split('/');
+      const normalized: string[] = [];
       for (const part of parts) {
-        if (part === '..') {
-          normalized.pop();
-        } else if (part !== '.') {
-          normalized.push(part);
-        }
+        if (part === '..') normalized.pop();
+        else if (part !== '.') normalized.push(part);
       }
       return normalized.join('/');
     }
-
     return null;
   }
 
-  private detectCircularDependencies(
-    edges: Array<{ from: string; to: string }>
-  ): string[][] {
+  private detectCircularDependencies(edges: Array<{ from: string; to: string }>): string[][] {
     const cycles: string[][] = [];
     const visited = new Set<string>();
     const recursionStack = new Set<string>();
@@ -817,79 +746,47 @@ class SeleniumRepoScanner extends Agent {
       visited.add(node);
       recursionStack.add(node);
       path.push(node);
-
       const neighbors = edges.filter((e) => e.from === node).map((e) => e.to);
       for (const neighbor of neighbors) {
         if (!visited.has(neighbor)) {
           dfs(neighbor, [...path]);
         } else if (recursionStack.has(neighbor)) {
           const cycleStart = path.indexOf(neighbor);
-          if (cycleStart !== -1) {
-            cycles.push(path.slice(cycleStart).concat([neighbor]));
-          }
+          if (cycleStart !== -1) cycles.push(path.slice(cycleStart).concat([neighbor]));
         }
       }
-
       recursionStack.delete(node);
     };
 
     const allNodes = new Set<string>();
-    edges.forEach((e) => {
-      allNodes.add(e.from);
-      allNodes.add(e.to);
-    });
-
+    edges.forEach((e) => { allNodes.add(e.from); allNodes.add(e.to); });
     for (const node of allNodes) {
-      if (!visited.has(node)) {
-        dfs(node, []);
-      }
+      if (!visited.has(node)) dfs(node, []);
     }
-
     return cycles;
   }
 
   private findOrphanedFiles(nodes: Array<{ path: string }>, edges: Array<{ from: string; to: string }>): string[] {
     const nodeSet = new Set(nodes.map((n) => n.path));
     const referencedFiles = new Set<string>();
-
-    edges.forEach((e) => {
-      referencedFiles.add(e.from);
-      referencedFiles.add(e.to);
-    });
-
+    edges.forEach((e) => { referencedFiles.add(e.from); referencedFiles.add(e.to); });
     return Array.from(nodeSet).filter((path) => !referencedFiles.has(path));
   }
 
   private calculateMaxDependencyDepth(edges: Array<{ from: string; to: string }>): number {
     const depthMap = new Map<string, number>();
-
     const calculateDepth = (node: string): number => {
-      if (depthMap.has(node)) {
-        return depthMap.get(node)!;
-      }
-
+      if (depthMap.has(node)) return depthMap.get(node)!;
       const dependents = edges.filter((e) => e.from === node).map((e) => e.to);
-      if (dependents.length === 0) {
-        depthMap.set(node, 0);
-        return 0;
-      }
-
+      if (dependents.length === 0) { depthMap.set(node, 0); return 0; }
       const maxDepth = Math.max(...dependents.map((d) => calculateDepth(d)));
       depthMap.set(node, maxDepth + 1);
       return maxDepth + 1;
     };
-
     const allNodes = new Set<string>();
-    edges.forEach((e) => {
-      allNodes.add(e.from);
-      allNodes.add(e.to);
-    });
-
+    edges.forEach((e) => { allNodes.add(e.from); allNodes.add(e.to); });
     let maxDepth = 0;
-    for (const node of allNodes) {
-      maxDepth = Math.max(maxDepth, calculateDepth(node));
-    }
-
+    for (const node of allNodes) maxDepth = Math.max(maxDepth, calculateDepth(node));
     return maxDepth;
   }
 
@@ -921,142 +818,145 @@ class SeleniumRepoScanner extends Agent {
     console.log(`[scanner] Found ${codeFiles.length} total code files`);
 
     // Step 2: Categorize code files
-    const categorized = codeFiles.reduce((acc, file) => {
-      const category = this.categorizeFile(file.path);
-      if (category === 'test') acc.test.push(file);
-      else if (category === 'utility') acc.utility.push(file);
-      else if (category === 'source') acc.source.push(file);
-      return acc;
-    }, { test: [] as any[], utility: [] as any[], source: [] as any[] });
+    const categorized = codeFiles.reduce(
+      (acc, file) => {
+        const category = this.categorizeFile(file.path);
+        if (category === 'test') acc.test.push(file);
+        else if (category === 'utility') acc.utility.push(file);
+        else if (category === 'source') acc.source.push(file);
+        return acc;
+      },
+      { test: [] as any[], utility: [] as any[], source: [] as any[] }
+    );
 
-    console.log(`[scanner] Categorized: ${categorized.test.length} test files, ${categorized.utility.length} utility files, ${categorized.source.length} source files`);
+    console.log(`[scanner] Categorized: ${categorized.test.length} test, ${categorized.utility.length} utility, ${categorized.source.length} source files`);
 
-    // Step 3: Process test files (with LLM analysis)
+    // Step 3: Process test files — single LLM call per file
     console.log(`[scanner] Processing ${categorized.test.length} test files in parallel...`);
     const testFileResults = await Promise.all(
       categorized.test.map(async (file) => {
         let fileContent = '';
         try {
           if (this.githubMcpClient) {
-            const readResult = await this.callToolWithTimeout(
-              this.githubMcpClient,
-              'read_file',
-              { path: toFullPath(file.path) },
-              15000
-            );
+            const readResult = await this.callToolWithTimeout(this.githubMcpClient, 'read_file', { path: toFullPath(file.path) }, 15000);
             const readContent = (readResult.content as { type: string; text: string }[])[0];
-            const fileData = JSON.parse(readContent.text);
-            fileContent = fileData.content ?? '';
+            fileContent = JSON.parse(readContent.text).content ?? '';
           }
-        } catch (e) {
-          fileContent = '';
-        }
+        } catch (e) { fileContent = ''; }
 
-        let testCount = 0;
-        let intent = '';
+        let analysisData: any = {};
         try {
           if (this.llmGatewayClient && fileContent) {
             const intentResult = await this.callToolWithTimeout(
-              this.llmGatewayClient,
-              'reason',
+              this.llmGatewayClient, 'reason',
               { prompt: getAnalyzeSeleninumTestPrompt(fileContent) },
-              30000
+              45000
             );
             const intentContent = (intentResult.content as { type: string; text: string }[])[0];
-            const intentData = JSON.parse(intentContent.text);
-            testCount = intentData.testCount || 0;
-            intent = intentData.intent || '';
+            analysisData = JSON.parse(intentContent.text);
           }
-        } catch (e) {
-          testCount = 0;
-          intent = '';
-        }
+        } catch (e) { analysisData = {}; }
 
         const metadata = this.extractMetadata(file.path, fileContent);
-        console.log(`[scanner] Processed test: ${file.path} (${testCount} tests, ${fileContent.length} bytes)`);
-        return { path: file.path, framework: 'selenium', testCount, intent, content: fileContent, metadata };
+        console.log(`[scanner] Processed test: ${file.path} (${analysisData.testCount ?? 0} tests, ${fileContent.length} bytes)`);
+        return {
+          path: file.path,
+          framework: analysisData.framework || 'selenium',
+          testCount: analysisData.testCount || 0,
+          testNames: analysisData.testNames || [],
+          intent: analysisData.intent || '',
+          content: fileContent,
+          annotations: analysisData.annotations || {
+            beforeAll: [], afterAll: [], beforeEach: [], afterEach: [],
+            testAnnotations: [], groups: [], dataProviders: [],
+          },
+          locators: analysisData.locators || [],
+          actions: analysisData.actions || [],
+          assertions: analysisData.assertions || [],
+          waits: analysisData.waits || [],
+          browserInteractions: analysisData.browserInteractions || [],
+          pageObjectsUsed: analysisData.pageObjectsUsed || [],
+          testDataSources: analysisData.testDataSources || [],
+          imports: analysisData.imports || [],
+          baseClass: analysisData.baseClass || null,
+          parallelConfig: analysisData.parallelConfig || { enabled: false, threadCount: null, scope: null },
+          metadata,
+        };
       })
     );
 
-    // Step 4: Process utility files (with Selenium analysis)
+    // Step 4: Process utility files — single LLM call per file
     console.log(`[scanner] Processing ${categorized.utility.length} utility files in parallel...`);
     const utilityFileResults = await Promise.all(
       categorized.utility.map(async (file) => {
         let fileContent = '';
         try {
           if (this.githubMcpClient) {
-            const readResult = await this.callToolWithTimeout(
-              this.githubMcpClient,
-              'read_file',
-              { path: toFullPath(file.path) },
-              15000
-            );
+            const readResult = await this.callToolWithTimeout(this.githubMcpClient, 'read_file', { path: toFullPath(file.path) }, 15000);
             const readContent = (readResult.content as { type: string; text: string }[])[0];
-            const fileData = JSON.parse(readContent.text);
-            fileContent = fileData.content ?? '';
+            fileContent = JSON.parse(readContent.text).content ?? '';
           }
-        } catch (e) {
-          fileContent = '';
-        }
+        } catch (e) { fileContent = ''; }
 
-        const { usage, dependencies, conversion, patterns } = await this.analyzeFileForSelenium(
-          fileContent,
-          file.path,
-          'utility'
-        );
+        const dependencies = this.extractDependencies(fileContent);
         const fileType = this.extractFileType(file.path, 'utility');
         const metadata = this.extractMetadata(file.path, fileContent);
         const imports = this.parseImports(fileContent);
 
-        console.log(
-          `[scanner] Processed utility: ${file.path} (${fileType}, ${fileContent.length} bytes, ${imports.length} imports, conversion=${conversion?.required})`
-        );
+        // Single LLM call for all rich utility fields
+        let rawUtilityAnalysis: any = {};
+        try {
+          if (this.llmGatewayClient && fileContent) {
+            const rawResult = await this.callToolWithTimeout(
+              this.llmGatewayClient, 'reason',
+              { prompt: getAnalyzeSeleniumUtilityPrompt(fileContent, file.path) },
+              45000
+            );
+            const rawContent = (rawResult.content as { type: string; text: string }[])[0];
+            rawUtilityAnalysis = JSON.parse(rawContent.text);
+          }
+        } catch (e) { rawUtilityAnalysis = {}; }
+
+        console.log(`[scanner] Processed utility: ${file.path} (${fileType}, ${fileContent.length} bytes, ${imports.length} imports, conversion=${rawUtilityAnalysis.conversionRequired})`);
         return {
           path: file.path,
           type: fileType,
-          seleniumbUsage: usage,
+          seleniumbUsage: rawUtilityAnalysis.primaryPurpose || 'Selenium utility',
           dependencies,
           content: fileContent,
           imports,
-          conversion: conversion || { required: false, reason: 'Unable to determine' },
+          pageObjectDetails: rawUtilityAnalysis.pageObjectDetails || null,
+          driverManagerDetails: rawUtilityAnalysis.driverManagerDetails || null,
+          playwrightEquivalent: rawUtilityAnalysis.playwrightEquivalent || '',
+          conversion: {
+            required: rawUtilityAnalysis.conversionRequired || false,
+            reason: rawUtilityAnalysis.conversionReason || 'Unable to determine',
+            scope: rawUtilityAnalysis.conversionScope,
+          },
           metadata,
         };
       })
     );
 
-    // Step 5: Process source files (with Selenium analysis)
+    // Step 5: Process source files — single LLM call per file
     console.log(`[scanner] Processing ${categorized.source.length} source files in parallel...`);
     const sourceFileResults = await Promise.all(
       categorized.source.map(async (file) => {
         let fileContent = '';
         try {
           if (this.githubMcpClient) {
-            const readResult = await this.callToolWithTimeout(
-              this.githubMcpClient,
-              'read_file',
-              { path: toFullPath(file.path) },
-              15000
-            );
+            const readResult = await this.callToolWithTimeout(this.githubMcpClient, 'read_file', { path: toFullPath(file.path) }, 15000);
             const readContent = (readResult.content as { type: string; text: string }[])[0];
-            const fileData = JSON.parse(readContent.text);
-            fileContent = fileData.content ?? '';
+            fileContent = JSON.parse(readContent.text).content ?? '';
           }
-        } catch (e) {
-          fileContent = '';
-        }
+        } catch (e) { fileContent = ''; }
 
-        const { usage, dependencies, conversion, patterns } = await this.analyzeFileForSelenium(
-          fileContent,
-          file.path,
-          'source'
-        );
+        const { usage, dependencies, conversion } = await this.analyzeFileForSelenium(fileContent, file.path, 'source');
         const fileType = this.extractFileType(file.path, 'source');
         const metadata = this.extractMetadata(file.path, fileContent);
         const imports = this.parseImports(fileContent);
 
-        console.log(
-          `[scanner] Processed source: ${file.path} (${fileType}, ${fileContent.length} bytes, ${imports.length} imports, conversion=${conversion?.required})`
-        );
+        console.log(`[scanner] Processed source: ${file.path} (${fileType}, ${fileContent.length} bytes, ${imports.length} imports, conversion=${conversion?.required})`);
         return {
           path: file.path,
           type: fileType,
@@ -1072,75 +972,85 @@ class SeleniumRepoScanner extends Agent {
 
     const totalTests = testFileResults.reduce((sum, f) => sum + f.testCount, 0);
 
-    // Step 6: Process configuration files (read and extract metadata)
+    // Step 6: Process configuration files — single LLM call per file
     console.log(`[scanner] Processing ${configFiles.length} configuration files in parallel...`);
     const configFileResults = await Promise.all(
       configFiles.map(async (file) => {
         let fileContent = '';
         try {
           if (this.githubMcpClient) {
-            const readResult = await this.callToolWithTimeout(
-              this.githubMcpClient,
-              'read_file',
-              { path: toFullPath(file.path) },
-              15000
-            );
+            const readResult = await this.callToolWithTimeout(this.githubMcpClient, 'read_file', { path: toFullPath(file.path) }, 15000);
             const readContent = (readResult.content as { type: string; text: string }[])[0];
-            const fileData = JSON.parse(readContent.text);
-            fileContent = fileData.content ?? '';
+            fileContent = JSON.parse(readContent.text).content ?? '';
           }
-        } catch (e) {
-          fileContent = '';
-        }
+        } catch (e) { fileContent = ''; }
 
         const fileType = this.extractFileType(file.path, 'config');
-        const fileName = file.path.split('/').pop() || '';
         const metadata = this.extractMetadata(file.path, fileContent);
-        let purpose = '';
-        let seleniumPatterns = undefined;
 
-        if (fileType === 'build') {
-          purpose = 'Build and dependency management configuration';
-        } else if (fileType === 'selenium-config') {
-          purpose = 'Selenium/WebDriver specific configuration';
-          // Analyze selenium config files for patterns
-          const { patterns } = await this.analyzeFileForSelenium(fileContent, file.path, 'config');
-          seleniumPatterns = patterns ? {
-            browserSetupPatterns: patterns.browserSetup,
-            waitStrategies: patterns.waitStrategies,
-            driverConfiguration: patterns.driverConfig,
-          } : undefined;
-        } else if (fileType === 'testng') {
-          purpose = 'Test framework configuration';
-        } else if (fileType === 'env') {
-          purpose = 'Environment variables and secrets';
-        } else if (fileType === 'properties') {
-          purpose = 'Application properties configuration';
-        } else {
-          purpose = 'Configuration file';
-        }
+        // Derive purpose from fileType (no LLM needed for this)
+        let purpose = 'Configuration file';
+        if (fileType === 'build') purpose = 'Build and dependency management configuration';
+        else if (fileType === 'selenium-config') purpose = 'Selenium/WebDriver specific configuration';
+        else if (fileType === 'testng') purpose = 'Test framework configuration';
+        else if (fileType === 'env') purpose = 'Environment variables and secrets';
+        else if (fileType === 'properties') purpose = 'Application properties configuration';
+
+        // Single LLM call for all rich config fields
+        let rawConfigAnalysis: any = {};
+        try {
+          if (this.llmGatewayClient && fileContent) {
+            const rawResult = await this.callToolWithTimeout(
+              this.llmGatewayClient, 'reason',
+              { prompt: getAnalyzeSeleniumConfigPrompt(fileContent, file.path) },
+              45000
+            );
+            const rawContent = (rawResult.content as { type: string; text: string }[])[0];
+            rawConfigAnalysis = JSON.parse(rawContent.text);
+          }
+        } catch (e) { rawConfigAnalysis = {}; }
 
         console.log(`[scanner] Processed config: ${file.path} (${fileType}, ${fileContent.length} bytes)`);
-        return { path: file.path, type: fileType, purpose, content: fileContent, seleniumPatterns, metadata };
+        return {
+          path: file.path,
+          type: fileType,
+          purpose,
+          content: fileContent,
+          buildTool: rawConfigAnalysis.buildTool || null,
+          testFramework: rawConfigAnalysis.testFramework || 'unknown',
+          testFrameworkVersion: rawConfigAnalysis.testFrameworkVersion || null,
+          seleniumVersion: rawConfigAnalysis.seleniumVersion || null,
+          javaVersion: rawConfigAnalysis.javaVersion || null,
+          dependencies: rawConfigAnalysis.dependencies || [],
+          suiteConfig: rawConfigAnalysis.suiteConfig || null,
+          baseUrl: rawConfigAnalysis.baseUrl || null,
+          reportingConfig: rawConfigAnalysis.reportingConfig || null,
+          screenshotOnFailure: rawConfigAnalysis.screenshotOnFailure || false,
+          environmentVariables: rawConfigAnalysis.environmentVariables || [],
+          seleniumPatterns: {
+            browserSetupPatterns: rawConfigAnalysis.browserSetupPatterns,
+            waitStrategies: rawConfigAnalysis.waitStrategies,
+            driverConfiguration: rawConfigAnalysis.driverConfiguration,
+            migrationNotes: rawConfigAnalysis.migrationNotes,
+          },
+          metadata,
+        };
       })
     );
 
-    // Step 7: Build dependency graph and analyze it
+    // Step 7: Build dependency graph
     console.log(`[scanner] Building dependency graph...`);
     const fileGraph = this.buildDependencyGraph(testFileResults, utilityFileResults, sourceFileResults, configFileResults);
     const circularDeps = this.detectCircularDependencies(fileGraph.edges);
     const orphanedFiles = this.findOrphanedFiles(fileGraph.nodes, fileGraph.edges);
     const maxDepth = this.calculateMaxDependencyDepth(fileGraph.edges);
 
-    console.log(
-      `[scanner] Dependency graph: ${fileGraph.nodes.length} nodes, ${fileGraph.edges.length} edges, max depth: ${maxDepth}`
-    );
-    if (circularDeps.length > 0) {
-      console.log(`[scanner] WARNING: ${circularDeps.length} circular dependencies detected`);
-    }
-    if (orphanedFiles.length > 0) {
-      console.log(`[scanner] INFO: ${orphanedFiles.length} orphaned files (no dependencies)`);
-    }
+    console.log(`[scanner] Dependency graph: ${fileGraph.nodes.length} nodes, ${fileGraph.edges.length} edges, max depth: ${maxDepth}`);
+    if (circularDeps.length > 0) console.log(`[scanner] WARNING: ${circularDeps.length} circular dependencies detected`);
+    if (orphanedFiles.length > 0) console.log(`[scanner] INFO: ${orphanedFiles.length} orphaned files (no dependencies)`);
+
+    // Extract top-level build/framework info from the primary build config
+    const primaryConfig = configFileResults.find(c => c.type === 'build') || configFileResults[0];
 
     return {
       repoUrl,
@@ -1158,6 +1068,10 @@ class SeleniumRepoScanner extends Agent {
         sourceFileCount: sourceFileResults.length,
         configFileCount: configFileResults.length,
         frameworks: ['selenium'],
+        buildTool: primaryConfig?.buildTool || null,
+        testFramework: primaryConfig?.testFramework || null,
+        baseUrl: primaryConfig?.baseUrl || null,
+        reportingConfig: primaryConfig?.reportingConfig || null,
         dependencyStats: {
           totalDependencies: fileGraph.edges.length,
           maxDepth,
