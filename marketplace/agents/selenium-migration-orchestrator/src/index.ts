@@ -322,7 +322,7 @@ export class SeleniumMigrationOrchestrator extends Agent {
       await this.checkRateLimit(jobId, 'scan');
 
       console.log('[orchestrator] Sending message to selenium-repo-scanner...');
-      const scanTimeoutMs = parseInt(process.env.SCAN_TIMEOUT_MS || '600000', 10);
+      const scanTimeoutMs = parseInt(process.env.SCAN_TIMEOUT_MS || '1000000', 10);
       const scanResult = await this.busRequest(
         'selenium-repo-scanner',
         { task: 'scan', payload: { repoUrl, jobId } },
@@ -352,6 +352,34 @@ export class SeleniumMigrationOrchestrator extends Agent {
       await this.checkRateLimit(jobId, 'convert');
 
       const convertTimeoutMs = parseInt(process.env.CONVERT_TIMEOUT_MS || '900000', 10);
+
+      // Write converter input to file for reference
+try {
+  const fs = await import('fs');
+  const { join } = await import('path');
+  const logsDir = join(process.cwd(), 'examples', 'logs');
+  if (!fs.existsSync(logsDir)) {
+    fs.mkdirSync(logsDir, { recursive: true });
+  }
+  const logPath = join(logsDir, `converter-input-${jobId}.json`);
+  fs.writeFileSync(
+    logPath,
+    JSON.stringify(
+      {
+        jobId,
+        parallelLimit: this.conversionParallelLimit,
+        manifest,
+      },
+      null,
+      2
+    ),
+    'utf-8'
+  );
+  console.log(`[orchestrator]  Wrote converter input to ${logPath}`);
+} catch (e) {
+  console.warn('[orchestrator] Failed to write converter input log:', e);
+}
+
       const conversionResult = await this.busRequest(
         'selenium-playwright-converter',
         { task: 'convert', payload: { manifest, jobId, parallelLimit: this.conversionParallelLimit } },
@@ -394,7 +422,7 @@ export class SeleniumMigrationOrchestrator extends Agent {
       await this.checkRateLimit(jobId, 'validate');
 
       // 4.1 — Orchestrator sends convertedFiles to selenium-output-validator
-      const validateTimeoutMs = parseInt(process.env.VALIDATE_TIMEOUT_MS || '600000', 10);
+      const validateTimeoutMs = parseInt(process.env.VALIDATE_TIMEOUT_MS || '1000000', 10);
       const validationResult = await this.busRequest(
         'selenium-output-validator',
         { task: 'validate', payload: { convertedFiles, jobId } },

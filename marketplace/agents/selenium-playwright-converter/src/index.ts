@@ -68,7 +68,7 @@ interface ConvertedFile {
 
 // How long to wait for a single LLM call — local models are slow on large files.
 // Override with LLM_TIMEOUT_MS env var (default 5 minutes).
-const LLM_TIMEOUT_MS = parseInt(process.env.LLM_TIMEOUT_MS || '600000', 10);
+const LLM_TIMEOUT_MS = parseInt(process.env.LLM_TIMEOUT_MS || '1000000', 10);
 
 // ─── Timer utility for instrumentation ─────────────────────────────────────
 
